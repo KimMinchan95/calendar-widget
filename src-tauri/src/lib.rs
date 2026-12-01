@@ -9,6 +9,15 @@ use tauri_plugin_window_state::StateFlags;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // 반드시 가장 먼저 등록해야 한다. 이미 실행 중이면 두 번째 실행은 즉시 종료되고,
+        // 기존 인스턴스의 창을 앞으로 가져온다.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // 창 크기는 데이터 폴더의 settings.json으로 직접 관리하므로 위치만 복원한다.

@@ -5,7 +5,14 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-import { formatMonthTitle, parseMonthKey, toMonthKey } from './date-utils'
+import {
+  MAX_YEAR,
+  MIN_YEAR,
+  formatMonthTitle,
+  isMonthKeyInRange,
+  parseMonthKey,
+  toMonthKey,
+} from './date-utils'
 
 interface MonthPickerProps {
   /** 현재 보고 있는 달 (YYYY-MM) */
@@ -14,8 +21,6 @@ interface MonthPickerProps {
 }
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1)
-const MIN_YEAR = 1900
-const MAX_YEAR = 2100
 
 const isValidYear = (year: number) => Number.isInteger(year) && year >= MIN_YEAR && year <= MAX_YEAR
 
@@ -98,12 +103,13 @@ export const MonthPicker = ({ monthKey, onSelect }: MonthPickerProps) => {
               const candidateKey = `${hasValidYear ? pickerYear : viewYear}-${String(month).padStart(2, '0')}`
               const isViewing = hasValidYear && pickerYear === viewYear && month === viewMonth
               const isThisMonth = candidateKey === todayMonthKey
+              const isSelectable = hasValidYear && isMonthKeyInRange(candidateKey)
 
               return (
                 <button
                   key={month}
                   type="button"
-                  disabled={!hasValidYear}
+                  disabled={!isSelectable}
                   aria-pressed={isViewing}
                   onClick={() => selectMonth(month)}
                   className={cn(

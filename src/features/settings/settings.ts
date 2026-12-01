@@ -11,6 +11,9 @@ const SETTINGS_KEY = ['settings'] as const
 /** Compact 모드의 창 크기(논리 픽셀) */
 export const COMPACT_SIZE = { width: 360, height: 520 } as const
 
+/** Compact 모드에서 아래쪽으로 늘릴 수 있는 최대 높이(논리 픽셀) */
+export const MAX_COMPACT_HEIGHT = 1600
+
 /** tauri.conf.json의 minWidth/minHeight와 맞춘 최소 창 크기 */
 export const MIN_WINDOW_SIZE = { width: 300, height: 400 } as const
 
@@ -28,6 +31,8 @@ export const settingsSchema = z.object({
   /** compact: 기본 크기, custom: 사용자가 지정해 저장해 둔 크기 */
   sizeMode: z.enum(['compact', 'custom']).catch('compact'),
   customSize: windowSizeSchema.catch(DEFAULT_CUSTOM_SIZE),
+  /** Compact 모드에서 사용자가 아래로 늘려 둔 높이. 가로는 항상 COMPACT_SIZE.width */
+  compactHeight: z.number().min(COMPACT_SIZE.height).max(MAX_COMPACT_HEIGHT).catch(COMPACT_SIZE.height),
 })
 
 export type Settings = z.infer<typeof settingsSchema>

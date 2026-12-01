@@ -7,7 +7,10 @@ import { SettingsDialog } from '@/features/settings/settings-dialog'
 import { useWindowSize } from '@/features/settings/use-window-size'
 
 import { useCalendarStore } from './calendar-store'
+import { CompactResizeHandle } from './compact-resize-handle'
 import { DayEvents } from './day-events'
+import { MAX_MONTH_KEY, MIN_MONTH_KEY } from './date-utils'
+import type { Density } from './density'
 import { EventDialog } from './event-dialog'
 import { PinLimitError } from './event-storage'
 import { MonthGrid } from './month-grid'
@@ -21,6 +24,7 @@ export const CalendarWidget = () => {
   const eventsByDate = useVisibleEvents(viewMonth)
   const { sizeMode, toggleSizeMode } = useWindowSize()
   const isCompact = sizeMode === 'compact'
+  const density: Density = isCompact ? 'compact' : 'comfortable'
   const sizeToggleLabel = isCompact ? '지정한 크기로 보기' : 'Compact 크기로 보기'
   const { mutate: saveEvent, isPending: isSaving } = useSaveEvent()
   const { mutate: removeEvent } = useRemoveEvent()
@@ -75,13 +79,25 @@ export const CalendarWidget = () => {
     <main className="widget-surface relative flex h-full flex-col overflow-hidden rounded-2xl border pt-2 shadow-lg">
       <header data-tauri-drag-region className="flex items-center justify-between px-3 pt-1 pb-2">
         <div data-tauri-drag-region className="flex items-center gap-1">
-          <Button size="icon" variant="ghost" aria-label="이전 달" onClick={() => moveMonth(-1)}>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="이전 달"
+            disabled={viewMonth <= MIN_MONTH_KEY}
+            onClick={() => moveMonth(-1)}
+          >
             <ChevronLeft className="size-4" />
           </Button>
           <h1 className="text-base font-semibold">
             <MonthPicker monthKey={viewMonth} onSelect={goToMonth} />
           </h1>
-          <Button size="icon" variant="ghost" aria-label="다음 달" onClick={() => moveMonth(1)}>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="다음 달"
+            disabled={viewMonth >= MAX_MONTH_KEY}
+            onClick={() => moveMonth(1)}
+          >
             <ChevronRight className="size-4" />
           </Button>
         </div>
@@ -108,6 +124,7 @@ export const CalendarWidget = () => {
         selectedDate={selectedDate}
         eventsByDate={eventsByDate}
         onSelect={selectDate}
+        density={density}
       />
       <DayEvents
         dateKey={selectedDate}
@@ -115,6 +132,7 @@ export const CalendarWidget = () => {
         onAdd={openCreate}
         onEdit={openEdit}
         onRemove={removeEvent}
+        density={density}
       />
       <EventDialog
         open={isEventDialogOpen}
@@ -125,6 +143,7 @@ export const CalendarWidget = () => {
         onSubmit={submitEvent}
       />
       <SettingsDialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen} />
+      {isCompact && <CompactResizeHandle />}
     </main>
   )
 }

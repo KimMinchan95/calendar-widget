@@ -14,8 +14,10 @@ import {
 const SAVE_DEBOUNCE_MS = 400
 
 /** 설정 모드에 해당하는 창 크기를 돌려준다. */
-const resolveSize = (settings: Pick<Settings, 'sizeMode' | 'customSize'>): WindowSize =>
-  settings.sizeMode === 'custom' ? settings.customSize : COMPACT_SIZE
+const resolveSize = (settings: Pick<Settings, 'sizeMode' | 'customSize' | 'compactHeight'>): WindowSize =>
+  settings.sizeMode === 'custom'
+    ? settings.customSize
+    : { width: COMPACT_SIZE.width, height: settings.compactHeight }
 
 /**
  * 모드에 맞는 창 크기를 적용하고 크기 조절 가능 여부를 맞춘다.
