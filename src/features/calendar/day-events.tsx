@@ -52,7 +52,7 @@ export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }:
       ) : (
         <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">
           {events.map((event) => (
-            <li key={event.id} className="group flex items-center gap-1">
+            <li key={event.id} className="group relative flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => onEdit(event)}
@@ -65,7 +65,15 @@ export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }:
                 {density === 'compact' ? (
                   <>
                     <span className={style.title}>{event.title}</span>
-                    <span className={style.time}>{formatEventTime(event)}</span>
+                    {/* 삭제 버튼이 나타나는 만큼 시간을 왼쪽으로 밀어 겹치지 않게 한다(제목이 대신 줄어든다). */}
+                    <span
+                      className={cn(
+                        style.time,
+                        'transition-[margin] duration-150 group-hover:mr-5 group-focus-within:mr-5',
+                      )}
+                    >
+                      {formatEventTime(event)}
+                    </span>
                   </>
                 ) : (
                   <span className="min-w-0 flex-1">
@@ -80,7 +88,8 @@ export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }:
                 aria-label={`${event.title} 삭제`}
                 className={cn(
                   'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100',
-                  density === 'compact' && 'size-6',
+                  // compact는 삭제 영역을 따로 차지하지 않고 행 오른쪽 위에 겹쳐 보여준다.
+                  density === 'compact' && 'absolute top-1/2 right-1 size-6 -translate-y-1/2',
                 )}
                 onClick={() => onRemove(event)}
               >
