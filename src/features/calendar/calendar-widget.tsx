@@ -1,21 +1,27 @@
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Settings as SettingsIcon } from 'lucide-react'
+import { message } from '@tauri-apps/plugin-dialog'
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Settings as SettingsIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { SettingsDialog } from '@/features/settings/settings-dialog'
+import { useWindowSize } from '@/features/settings/use-window-size'
 
 import { useCalendarStore } from './calendar-store'
 import { DayEvents } from './day-events'
-import { formatMonthTitle } from './date-utils'
 import { EventDialog } from './event-dialog'
+import { PinLimitError } from './event-storage'
 import { MonthGrid } from './month-grid'
+import { MonthPicker } from './month-picker'
 import type { CalendarEvent, EventFormValues } from './types'
 import { useDataSync } from './use-data-sync'
 import { useRemoveEvent, useSaveEvent, useVisibleEvents } from './use-events'
 
 export const CalendarWidget = () => {
-  const { viewMonth, selectedDate, moveMonth, selectDate, goToday } = useCalendarStore()
+  const { viewMonth, selectedDate, moveMonth, goToMonth, selectDate, goToday } = useCalendarStore()
   const eventsByDate = useVisibleEvents(viewMonth)
+  const { sizeMode, toggleSizeMode } = useWindowSize()
+  const isCompact = sizeMode === 'compact'
+  const sizeToggleLabel = isCompact ? '지정한 크기로 보기' : 'Compact 크기로 보기'
   const { mutate: saveEvent, isPending: isSaving } = useSaveEvent()
   const { mutate: removeEvent } = useRemoveEvent()
   const [isEventDialogOpen, setIsEventDialogOpen] = useState(false)
@@ -35,13 +41,17 @@ export const CalendarWidget = () => {
   }
 
   const submitEvent = (values: EventFormValues, original: CalendarEvent | null) => {
+    // 종일 일정은 시간 값을 저장하지 않는다.
+    const startTime = values.allDay ? '' : values.startTime
+    const endTime = values.allDay ? '' : values.endTime
     const event: CalendarEvent = {
       id: original?.id ?? crypto.randomUUID(),
       title: values.title.trim(),
       date: values.date,
       color: values.color,
-      ...(values.startTime && { startTime: values.startTime }),
-      ...(values.startTime && values.endTime && { endTime: values.endTime }),
+      ...(values.pinned && { pinned: true }),
+      ...(startTime && { startTime }),
+      ...(startTime && endTime && { endTime }),
       ...(values.memo.trim() && { memo: values.memo.trim() }),
     }
     saveEvent(
@@ -50,6 +60,12 @@ export const CalendarWidget = () => {
         onSuccess: () => {
           setIsEventDialogOpen(false)
           selectDate(event.date)
+        },
+        onError: (error) => {
+          // 고정 개수 초과는 입력 창을 유지한 채 사용자에게 이유를 알린다.
+          const notice =
+            error instanceof PinLimitError ? error.message : '일정을 저장하지 못했어요. 다시 시도해 주세요.'
+          void message(notice, { title: '저장할 수 없어요', kind: 'warning' })
         },
       },
     )
@@ -62,8 +78,8 @@ export const CalendarWidget = () => {
           <Button size="icon" variant="ghost" aria-label="이전 달" onClick={() => moveMonth(-1)}>
             <ChevronLeft className="size-4" />
           </Button>
-          <h1 data-tauri-drag-region className="min-w-24 text-center text-base font-semibold">
-            {formatMonthTitle(viewMonth)}
+          <h1 className="text-base font-semibold">
+            <MonthPicker monthKey={viewMonth} onSelect={goToMonth} />
           </h1>
           <Button size="icon" variant="ghost" aria-label="다음 달" onClick={() => moveMonth(1)}>
             <ChevronRight className="size-4" />
@@ -72,6 +88,15 @@ export const CalendarWidget = () => {
         <div className="flex items-center gap-1">
           <Button size="sm" variant="outline" onClick={goToday}>
             오늘
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={sizeToggleLabel}
+            title={sizeToggleLabel}
+            onClick={toggleSizeMode}
+          >
+            {isCompact ? <Maximize2 className="size-4" /> : <Minimize2 className="size-4" />}
           </Button>
           <Button size="icon" variant="ghost" aria-label="설정" onClick={() => setIsSettingsOpen(true)}>
             <SettingsIcon className="size-4" />

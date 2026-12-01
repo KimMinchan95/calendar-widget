@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 
 import { formatDateLabel } from './date-utils'
 import { COLOR_DOT_CLASS } from './event-colors'
+import { formatEventTime } from './event-format'
 import type { CalendarEvent } from './types'
 
 interface DayEventsProps {
@@ -13,11 +14,6 @@ interface DayEventsProps {
   onAdd: () => void
   onEdit: (event: CalendarEvent) => void
   onRemove: (event: CalendarEvent) => void
-}
-
-const formatTime = (event: CalendarEvent) => {
-  if (!event.startTime) return '종일'
-  return event.endTime ? `${event.startTime} – ${event.endTime}` : event.startTime
 }
 
 export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove }: DayEventsProps) => (
@@ -43,7 +39,7 @@ export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove }: DayEvent
               <span className={cn('size-2 shrink-0 rounded-full', COLOR_DOT_CLASS[event.color])} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm">{event.title}</span>
-                <span className="block text-xs text-muted-foreground">{formatTime(event)}</span>
+                <span className="block text-xs text-muted-foreground">{formatEventTime(event)}</span>
               </span>
             </button>
             <Button

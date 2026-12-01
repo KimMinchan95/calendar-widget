@@ -6,6 +6,7 @@ interface CalendarState {
   viewMonth: string
   selectedDate: string
   moveMonth: (delta: number) => void
+  goToMonth: (monthKey: string) => void
   selectDate: (dateKey: string) => void
   goToday: () => void
 }
@@ -16,6 +17,12 @@ export const useCalendarStore = create<CalendarState>((set) => ({
   viewMonth: toMonthKey(today()),
   selectedDate: toDateKey(today()),
   moveMonth: (delta) => set((state) => ({ viewMonth: shiftMonth(state.viewMonth, delta) })),
+  // 먼 달로 점프해도 하단 일정 목록이 그 달 기준으로 보이도록 오늘(해당 달이면) 또는 1일을 선택한다.
+  goToMonth: (monthKey) =>
+    set({
+      viewMonth: monthKey,
+      selectedDate: monthKey === toMonthKey(today()) ? toDateKey(today()) : `${monthKey}-01`,
+    }),
   selectDate: (dateKey) => set({ selectedDate: dateKey, viewMonth: monthKeyOf(dateKey) }),
   goToday: () => set({ selectedDate: toDateKey(today()), viewMonth: toMonthKey(today()) }),
 }))

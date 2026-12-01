@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input, Textarea } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
 import { COLOR_DOT_CLASS } from './event-colors'
@@ -41,9 +42,20 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
       endTime: event?.endTime ?? '',
       color: event?.color ?? 'blue',
       memo: event?.memo ?? '',
+      pinned: event?.pinned ?? false,
+      // 새 일정은 기본이 종일이고, 기존 일정은 시작 시간이 없을 때만 종일이다.
+      allDay: event ? !event.startTime : true,
     },
   })
   const color = watch('color')
+  const allDay = watch('allDay')
+
+  const changeAllDay = (next: boolean) => {
+    setValue('allDay', next)
+    if (!next) return
+    setValue('startTime', '')
+    setValue('endTime', '')
+  }
 
   return (
     <form onSubmit={handleSubmit((values) => onSubmit(values, event))} className="flex flex-col gap-3">
@@ -55,18 +67,24 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
         <Input type="date" aria-label="날짜" {...register('date')} />
         <FieldError message={errors.date?.message} />
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div>
-          <Input type="time" aria-label="시작 시간" {...register('startTime')} />
-        </div>
-        <div>
-          <Input type="time" aria-label="종료 시간" {...register('endTime')} />
-        </div>
-        <div className="col-span-2 -mt-1">
-          <FieldError message={errors.startTime?.message ?? errors.endTime?.message} />
-          <p className="text-xs text-muted-foreground">시간을 비워두면 종일 일정이에요</p>
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm">종일</span>
+        <Switch checked={allDay} onChange={changeAllDay} label="종일" />
       </div>
+      {!allDay && (
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <Input type="time" aria-label="시작 시간" {...register('startTime')} />
+          </div>
+          <div>
+            <Input type="time" aria-label="종료 시간 (선택)" {...register('endTime')} />
+          </div>
+          <div className="col-span-2 -mt-1">
+            <FieldError message={errors.startTime?.message ?? errors.endTime?.message} />
+            <p className="text-xs text-muted-foreground">종료 시간은 비워둘 수 있어요</p>
+          </div>
+        </div>
+      )}
       <div className="flex items-center gap-2" role="radiogroup" aria-label="색상">
         {EVENT_COLORS.map((item) => (
           <button
@@ -84,6 +102,13 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
           />
         ))}
       </div>
+      <label className="flex cursor-pointer items-center justify-between gap-2">
+        <span className="text-sm">
+          캘린더에 고정
+          <span className="block text-xs text-muted-foreground">날짜 칸에 제목을 바로 표시해요</span>
+        </span>
+        <input type="checkbox" className="size-4 accent-primary" {...register('pinned')} />
+      </label>
       <Textarea placeholder="메모" aria-label="메모" {...register('memo')} />
       <FieldError message={errors.memo?.message} />
       <div className="flex justify-end gap-2">

@@ -1,6 +1,5 @@
 import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { z } from 'zod'
 
@@ -9,26 +8,43 @@ import { dataStore } from '@/lib/data-store'
 const SETTINGS_PATH = 'settings.json'
 const SETTINGS_KEY = ['settings'] as const
 
+/** Compact 모드의 창 크기(논리 픽셀) */
+export const COMPACT_SIZE = { width: 360, height: 520 } as const
+
+/** tauri.conf.json의 minWidth/minHeight와 맞춘 최소 창 크기 */
+export const MIN_WINDOW_SIZE = { width: 300, height: 400 } as const
+
+const DEFAULT_CUSTOM_SIZE = { width: 480, height: 720 }
+
+const windowSizeSchema = z.object({
+  width: z.number().min(MIN_WINDOW_SIZE.width),
+  height: z.number().min(MIN_WINDOW_SIZE.height),
+})
+
 export const settingsSchema = z.object({
   theme: z.enum(['dark', 'light']).catch('dark'),
   opacity: z.number().min(0.3).max(1).catch(0.92),
   pinned: z.boolean().catch(true),
-  desktopEmbed: z.boolean().catch(false),
+  /** compact: 기본 크기, custom: 사용자가 지정해 저장해 둔 크기 */
+  sizeMode: z.enum(['compact', 'custom']).catch('compact'),
+  customSize: windowSizeSchema.catch(DEFAULT_CUSTOM_SIZE),
 })
 
 export type Settings = z.infer<typeof settingsSchema>
+export type WindowSize = z.infer<typeof windowSizeSchema>
 
 export const DEFAULT_SETTINGS: Settings = settingsSchema.parse({})
 
-export const isWindows = navigator.userAgent.includes('Windows')
-
-export const useSettings = () => {
-  const { data } = useQuery({
+const useSettingsQuery = () =>
+  useQuery({
     queryKey: SETTINGS_KEY,
     queryFn: async () => settingsSchema.parse((await dataStore.read<unknown>(SETTINGS_PATH)) ?? {}),
   })
-  return data ?? DEFAULT_SETTINGS
-}
+
+export const useSettings = () => useSettingsQuery().data ?? DEFAULT_SETTINGS
+
+/** 디스크에서 설정을 한 번이라도 읽어왔는지 여부. 기본값과 저장된 값을 구분할 때 쓴다. */
+export const useSettingsLoaded = () => useSettingsQuery().isSuccess
 
 export const useUpdateSettings = () => {
   const queryClient = useQueryClient()
@@ -61,9 +77,4 @@ export const useApplySettings = (settings: Settings) => {
   useEffect(() => {
     getCurrentWindow().setAlwaysOnBottom(settings.pinned).catch(() => undefined)
   }, [settings.pinned])
-
-  useEffect(() => {
-    if (!isWindows) return
-    invoke('set_desktop_embedded', { enabled: settings.pinned && settings.desktopEmbed }).catch(() => undefined)
-  }, [settings.pinned, settings.desktopEmbed])
 }
