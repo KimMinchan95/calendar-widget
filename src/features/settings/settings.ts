@@ -33,6 +33,9 @@ export const settingsSchema = z.object({
   customSize: windowSizeSchema.catch(DEFAULT_CUSTOM_SIZE),
   /** Compact 모드에서 사용자가 아래로 늘려 둔 높이. 가로는 항상 COMPACT_SIZE.width */
   compactHeight: z.number().min(COMPACT_SIZE.height).max(MAX_COMPACT_HEIGHT).catch(COMPACT_SIZE.height),
+  /** 사용자가 직접 조절한 달력 칸 높이(픽셀). null이면 고정 일정 개수에 맞춰 자동으로 정한다. */
+  monthCellHeightCompact: z.number().min(36).max(140).nullable().catch(null),
+  monthCellHeightComfortable: z.number().min(36).max(140).nullable().catch(null),
 })
 
 export type Settings = z.infer<typeof settingsSchema>

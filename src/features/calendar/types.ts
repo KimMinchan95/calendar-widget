@@ -3,7 +3,10 @@ import { z } from 'zod'
 export const EVENT_COLORS = ['blue', 'red', 'green', 'amber', 'violet', 'pink'] as const
 
 /** 하루에 캘린더 칸에 고정할 수 있는 일정 개수 */
-export const MAX_PINNED_EVENTS_PER_DATE = 2
+export const MAX_PINNED_EVENTS_PER_DATE = 4
+
+/** 기간 일정으로 잡을 수 있는 최대 일수(양쪽 날짜 포함) */
+export const MAX_EVENT_RANGE_DAYS = 366
 
 export type EventColor = (typeof EVENT_COLORS)[number]
 
@@ -13,6 +16,7 @@ export const eventFormSchema = z
   .object({
     title: z.string().trim().min(1, '제목을 입력해주세요').max(100, '100자 이내로 입력해주세요'),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '날짜를 선택해주세요'),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '종료일을 선택해주세요'),
     startTime: timeSchema,
     endTime: timeSchema,
     color: z.enum(EVENT_COLORS),
@@ -28,17 +32,37 @@ export const eventFormSchema = z
     message: '시작 시간을 먼저 입력해주세요',
     path: ['endTime'],
   })
-  .refine((value) => !value.endTime || value.endTime >= value.startTime, {
-    message: '종료 시간이 시작 시간보다 빨라요',
-    path: ['endTime'],
+  // 여러 날에 걸친 일정은 종료 시간이 시작 시간보다 빨라도(종료일이 뒤면) 유효하므로 날짜와 함께 비교한다.
+  .refine(
+    (value) =>
+      !value.endTime ||
+      !value.startTime ||
+      `${value.endDate}T${value.endTime}` >= `${value.date}T${value.startTime}`,
+    { message: '종료가 시작보다 빨라요', path: ['endTime'] },
+  )
+  .refine((value) => value.endDate >= value.date, {
+    message: '종료일이 시작일보다 빨라요',
+    path: ['endDate'],
   })
+  .refine(
+    (value) => {
+      // YYYY-MM-DD 문자열 차이를 일수로 환산한다(UTC 기준이라 서머타임 영향을 받지 않는다).
+      const start = Date.parse(`${value.date}T00:00:00Z`)
+      const end = Date.parse(`${value.endDate}T00:00:00Z`)
+      return Number.isNaN(start) || Number.isNaN(end) || end - start < MAX_EVENT_RANGE_DAYS * 86_400_000
+    },
+    { message: `기간은 ${MAX_EVENT_RANGE_DAYS}일까지만 잡을 수 있어요`, path: ['endDate'] },
+  )
 
 export type EventFormValues = z.infer<typeof eventFormSchema>
 
 export interface CalendarEvent {
   id: string
   title: string
+  /** 시작일(YYYY-MM-DD) */
   date: string
+  /** 종료일(YYYY-MM-DD, 이 날까지 포함). 없거나 시작일과 같으면 하루 일정이다. */
+  endDate?: string
   startTime?: string
   endTime?: string
   color: EventColor

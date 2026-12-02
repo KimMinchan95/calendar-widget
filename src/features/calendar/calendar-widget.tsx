@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Settings as SettingsIc
 
 import { Button } from '@/components/ui/button'
 import { SettingsDialog } from '@/features/settings/settings-dialog'
+import { useSettings, useUpdateSettings } from '@/features/settings/settings'
 import { useWindowSize } from '@/features/settings/use-window-size'
 
 import { useCalendarStore } from './calendar-store'
@@ -26,6 +27,14 @@ export const CalendarWidget = () => {
   const isCompact = sizeMode === 'compact'
   const density: Density = isCompact ? 'compact' : 'comfortable'
   const sizeToggleLabel = isCompact ? '지정한 크기로 보기' : 'Compact 크기로 보기'
+  const settings = useSettings()
+  const { mutate: updateSettings } = useUpdateSettings()
+  // 달력 칸 높이는 크기 모드별로 따로 저장한다.
+  const savedCellHeight = isCompact ? settings.monthCellHeightCompact : settings.monthCellHeightComfortable
+  const commitCellHeight = (height: number) =>
+    updateSettings(isCompact ? { monthCellHeightCompact: height } : { monthCellHeightComfortable: height })
+  const resetCellHeight = () =>
+    updateSettings(isCompact ? { monthCellHeightCompact: null } : { monthCellHeightComfortable: null })
   const { mutate: saveEvent, isPending: isSaving } = useSaveEvent()
   const { mutate: removeEvent } = useRemoveEvent()
   const [isEventDialogOpen, setIsEventDialogOpen] = useState(false)
@@ -52,6 +61,8 @@ export const CalendarWidget = () => {
       id: original?.id ?? crypto.randomUUID(),
       title: values.title.trim(),
       date: values.date,
+      // 하루 일정은 종료일을 따로 저장하지 않는다.
+      ...(values.endDate > values.date && { endDate: values.endDate }),
       color: values.color,
       ...(values.pinned && { pinned: true }),
       ...(startTime && { startTime }),
@@ -59,7 +70,7 @@ export const CalendarWidget = () => {
       ...(values.memo.trim() && { memo: values.memo.trim() }),
     }
     saveEvent(
-      { event, previousDate: original?.date },
+      { event, previousEvent: original ?? undefined },
       {
         onSuccess: () => {
           setIsEventDialogOpen(false)
@@ -124,7 +135,11 @@ export const CalendarWidget = () => {
         selectedDate={selectedDate}
         eventsByDate={eventsByDate}
         onSelect={selectDate}
+        onEditEvent={openEdit}
         density={density}
+        cellHeight={savedCellHeight}
+        onCellHeightCommit={commitCellHeight}
+        onCellHeightReset={resetCellHeight}
       />
       <DayEvents
         dateKey={selectedDate}

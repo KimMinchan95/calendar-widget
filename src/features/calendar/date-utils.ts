@@ -58,3 +58,55 @@ export const formatDateLabel = (dateKey: string) => {
   const date = parseDateKey(dateKey)
   return `${date.getMonth() + 1}월 ${date.getDate()}일 (${WEEKDAY_LABELS[date.getDay()]})`
 }
+
+/** dateKey에 days를 더한 dateKey를 돌려준다. */
+export const addDays = (dateKey: string, days: number) => {
+  const date = parseDateKey(dateKey)
+  return toDateKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() + days))
+}
+
+/** 시작일부터 종료일까지(양쪽 포함)의 모든 dateKey. 잘못된 범위면 빈 배열이다. */
+export const eachDateInRange = (startKey: string, endKey: string) => {
+  if (endKey < startKey) return []
+  const keys: string[] = []
+  for (let key = startKey; key <= endKey; key = addDays(key, 1)) keys.push(key)
+  return keys
+}
+
+/** 시작일부터 종료일까지 걸치는 모든 monthKey(중복 없음, 오름차순). */
+export const monthsInRange = (startKey: string, endKey: string) => {
+  const keys: string[] = []
+  for (const dateKey of eachDateInRange(startKey, endKey)) {
+    const monthKey = monthKeyOf(dateKey)
+    if (keys[keys.length - 1] !== monthKey) keys.push(monthKey)
+  }
+  return keys
+}
+
+/** 시작일부터 종료일까지의 일수(양쪽 포함)를 돌려준다. */
+export const rangeDayCount = (startKey: string, endKey: string) => eachDateInRange(startKey, endKey).length
+
+/** 날짜+시간에 분을 더한 날짜와 시간을 돌려준다. 자정을 넘기면 날짜도 함께 옮겨간다. */
+export const addMinutesToDateTime = (dateKey: string, time: string, minutes: number) => {
+  const [hour, minute] = time.split(':').map(Number)
+  const date = parseDateKey(dateKey)
+  const shifted = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute + minutes)
+  return { date: toDateKey(shifted), time: `${pad(shifted.getHours())}:${pad(shifted.getMinutes())}` }
+}
+
+/** 시작 날짜+시간에서 종료 날짜+시간까지의 분 단위 간격. 계산할 수 없으면 null이다. */
+export const durationMinutesBetween = (
+  startDate: string,
+  startTime: string,
+  endDate: string,
+  endTime: string,
+) => {
+  if (!startTime || !endTime) return null
+  const toUtc = (dateKey: string, time: string) => {
+    const [year, month, day] = dateKey.split('-').map(Number)
+    const [hour, minute] = time.split(':').map(Number)
+    return Date.UTC(year, month - 1, day, hour, minute)
+  }
+  const minutes = (toUtc(endDate, endTime) - toUtc(startDate, startTime)) / 60_000
+  return Number.isFinite(minutes) ? minutes : null
+}

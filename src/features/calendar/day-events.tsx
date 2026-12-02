@@ -1,11 +1,12 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { formatDateLabel } from './date-utils'
 import { COLOR_DOT_CLASS } from './event-colors'
-import { formatEventTime } from './event-format'
+import { formatEventSchedule, formatShortDate } from './event-format'
+import { eventEndDate, isMultiDayEvent } from './event-range'
 import type { Density } from './density'
 import type { CalendarEvent } from './types'
 
@@ -34,6 +35,42 @@ const DENSITY_STYLE = {
     time: 'shrink-0 text-[10px] text-muted-foreground',
   },
 } as const satisfies Record<Density, Record<string, string>>
+
+/** 기간 일정의 시작·종료 한쪽을 작은 상자로 묶어 보여주는 표기 */
+const RangePart = ({ dateKey, time }: { dateKey: string; time?: string }) => (
+  <span className="inline-flex items-center gap-1 rounded-md bg-foreground/10 px-1 py-px whitespace-nowrap">
+    <span className="font-semibold text-foreground">{formatShortDate(dateKey)}</span>
+    {time && <span>{time}</span>}
+  </span>
+)
+
+/**
+ * 일정의 시간·기간 표기.
+ * 기간 일정은 시작과 종료를 상자로 나누고 화살표로 이어서 한눈에 구분되게 한다.
+ * 종일 일정은 글자 대신 작은 배지로, 하루짜리 시간 일정은 기존처럼 텍스트로 보여준다.
+ */
+const ScheduleLabel = ({ event, className }: { event: CalendarEvent; className?: string }) => {
+  if (isMultiDayEvent(event)) {
+    return (
+      <span className={cn(className, 'inline-flex items-center gap-1')}>
+        <RangePart dateKey={event.date} time={event.startTime} />
+        <ArrowRight className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+        <RangePart dateKey={eventEndDate(event)} time={event.endTime} />
+      </span>
+    )
+  }
+  if (event.startTime) return <span className={className}>{formatEventSchedule(event)}</span>
+  return (
+    <span
+      className={cn(
+        className,
+        'inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-1.5 py-px font-medium',
+      )}
+    >
+      종일
+    </span>
+  )
+}
 
 export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }: DayEventsProps) => {
   const style = DENSITY_STYLE[density]
@@ -66,19 +103,18 @@ export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }:
                   <>
                     <span className={style.title}>{event.title}</span>
                     {/* 삭제 버튼이 나타나는 만큼 시간을 왼쪽으로 밀어 겹치지 않게 한다(제목이 대신 줄어든다). */}
-                    <span
+                    <ScheduleLabel
+                      event={event}
                       className={cn(
                         style.time,
                         'transition-[margin] duration-150 group-hover:mr-5 group-focus-within:mr-5',
                       )}
-                    >
-                      {formatEventTime(event)}
-                    </span>
+                    />
                   </>
                 ) : (
                   <span className="min-w-0 flex-1">
                     <span className={style.title}>{event.title}</span>
-                    <span className={style.time}>{formatEventTime(event)}</span>
+                    <ScheduleLabel event={event} className={style.time} />
                   </span>
                 )}
               </button>

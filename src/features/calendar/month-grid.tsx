@@ -1,9 +1,10 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 
 import { COLOR_CHIP_CLASS, COLOR_DOT_CLASS } from './event-colors'
 import { WEEKDAY_LABELS, getMonthGrid, monthKeyOf, toDateKey } from './date-utils'
+import { eventEndDate, isMultiDayEvent } from './event-range'
 import { MAX_PINNED_EVENTS_PER_DATE, type CalendarEvent } from './types'
 import type { Density } from './density'
 
@@ -12,96 +13,292 @@ interface MonthGridProps {
   selectedDate: string
   eventsByDate: Map<string, CalendarEvent[]>
   onSelect: (dateKey: string) => void
+  /** 고정 일정 칩을 정확히 클릭했을 때 그 일정 수정을 연다. */
+  onEditEvent: (event: CalendarEvent) => void
   density: Density
+  /** 사용자가 드래그로 정해 저장해 둔 칸 높이(픽셀). null이면 자동 */
+  cellHeight: number | null
+  onCellHeightCommit: (height: number) => void
+  onCellHeightReset: () => void
 }
 
 const MAX_DOTS = 3
+const GRID_ROWS = 6
 
-/** 밀도별 칸 크기와 칩 개수. compact는 하단 일정 목록을 넓히려고 칸을 줄이고 칩을 1개만 보인다. */
-const DENSITY_STYLE = {
-  comfortable: { cell: 'h-14', chips: MAX_PINNED_EVENTS_PER_DATE },
-  compact: { cell: 'h-11', chips: 1 },
-} as const satisfies Record<Density, { cell: string; chips: number }>
+/** 달력에 한 번에 보여줄 수 있는 고정 일정 칩 개수 */
+const MAX_VISIBLE_CHIPS = MAX_PINNED_EVENTS_PER_DATE
+
+/** 칩 줄 수(0~4)에 따라 필요한 최소 칸 높이(픽셀). 이보다 작아지면 칩이 잘리므로 드래그 하한으로 쓴다. */
+const NEEDED_CELL_HEIGHT: Record<Density, readonly number[]> = {
+  compact: [44, 44, 56, 68, 80],
+  comfortable: [56, 56, 56, 72, 84],
+}
+
+const neededCellHeightFor = (density: Density, chipRows: number) =>
+  NEEDED_CELL_HEIGHT[density][Math.min(chipRows, MAX_VISIBLE_CHIPS)] ?? NEEDED_CELL_HEIGHT[density][0]
 
 const weekdayClass = (index: number) =>
   index === 0 ? 'text-red-500' : index === 6 ? 'text-blue-500' : 'text-muted-foreground'
 
-export const MonthGrid = memo(({ monthKey, selectedDate, eventsByDate, onSelect, density }: MonthGridProps) => {
-  const days = useMemo(() => getMonthGrid(monthKey), [monthKey])
-  const todayKey = toDateKey(new Date())
-  const { cell, chips } = DENSITY_STYLE[density]
+interface DragState {
+  startClientY: number
+  startHeight: number
+}
 
-  return (
-    <div className="px-3">
-      <div className="grid grid-cols-7 pb-1">
-        {WEEKDAY_LABELS.map((label, index) => (
-          <div key={label} className={cn('text-center text-xs font-medium', weekdayClass(index))}>
-            {label}
-          </div>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-y-0.5">
-        {days.map((dateKey, index) => {
-          const events = eventsByDate.get(dateKey) ?? []
-          const pinnedEvents = events.filter((event) => event.pinned).slice(0, MAX_PINNED_EVENTS_PER_DATE)
-          const visiblePinned = pinnedEvents.slice(0, chips)
-          const hiddenPinnedCount = pinnedEvents.length - visiblePinned.length
-          const unpinnedEvents = events.filter((event) => !event.pinned)
-          const isCurrentMonth = monthKeyOf(dateKey) === monthKey
-          const isSelected = dateKey === selectedDate
-          const isToday = dateKey === todayKey
-          const column = index % 7
+export const MonthGrid = memo(
+  ({
+    monthKey,
+    selectedDate,
+    eventsByDate,
+    onSelect,
+    onEditEvent,
+    density,
+    cellHeight,
+    onCellHeightCommit,
+    onCellHeightReset,
+  }: MonthGridProps) => {
+    const days = useMemo(() => getMonthGrid(monthKey), [monthKey])
+    const todayKey = toDateKey(new Date())
+    const [dragCellHeight, setDragCellHeight] = useState<number | null>(null)
+    const dragRef = useRef<DragState | null>(null)
+    const latestHeightRef = useRef<number | null>(null)
 
-          return (
-            <button
-              key={dateKey}
-              type="button"
-              aria-label={dateKey}
-              aria-pressed={isSelected}
-              onClick={() => onSelect(dateKey)}
-              className={cn(
-                cell,
-                'flex flex-col items-center justify-start gap-px overflow-hidden rounded-lg pt-0.5 transition-colors duration-150 hover:bg-accent active:scale-95',
-                // ring-inset: 테두리를 칸 안쪽에 그려서 옆 칸의 hover 배경에 가려지지 않게 한다.
-                isSelected && 'bg-accent ring-1 ring-inset ring-primary/60',
-                !isCurrentMonth && 'opacity-35',
-              )}
-            >
-              <span
+    /**
+     * 주(행)별로 고정 일정을 레인(lane)에 배치한다.
+     * 같은 일정은 주 안의 모든 날짜에서 같은 레인에 있어야 여러 날 일정이 한 줄 막대로 이어진다.
+     */
+    const { lanesByDate, maxChipRows } = useMemo(() => {
+      const byDate = new Map<string, (CalendarEvent | null)[]>()
+      let maxRows = 0
+
+      for (let week = 0; week < GRID_ROWS; week += 1) {
+        const weekDays = days.slice(week * 7, week * 7 + 7)
+        const weekStart = weekDays[0]
+        const weekEnd = weekDays[6]
+
+        const unique = new Map<string, CalendarEvent>()
+        weekDays.forEach((dateKey) =>
+          (eventsByDate.get(dateKey) ?? []).forEach((event) => {
+            if (event.pinned) unique.set(event.id, event)
+          }),
+        )
+        // 시작일이 빠르고 기간이 긴 일정부터 위 레인에 둔다.
+        const sorted = [...unique.values()].sort(
+          (a, b) =>
+            a.date.localeCompare(b.date) ||
+            eventEndDate(b).localeCompare(eventEndDate(a)) ||
+            (a.startTime ?? '').localeCompare(b.startTime ?? '') ||
+            a.title.localeCompare(b.title),
+        )
+
+        const lanes: CalendarEvent[][] = []
+        const laneOf = new Map<string, number>()
+        sorted.forEach((event) => {
+          const start = event.date < weekStart ? weekStart : event.date
+          const end = eventEndDate(event) > weekEnd ? weekEnd : eventEndDate(event)
+          const laneIndex = lanes.findIndex((laneEvents) =>
+            laneEvents.every((other) => {
+              const otherStart = other.date < weekStart ? weekStart : other.date
+              const otherEnd = eventEndDate(other) > weekEnd ? weekEnd : eventEndDate(other)
+              return end < otherStart || start > otherEnd
+            }),
+          )
+          const assigned = laneIndex === -1 ? lanes.length : laneIndex
+          if (laneIndex === -1) lanes.push([])
+          lanes[assigned].push(event)
+          laneOf.set(event.id, assigned)
+        })
+
+        const visibleRows = Math.min(lanes.length, MAX_VISIBLE_CHIPS)
+        maxRows = Math.max(maxRows, visibleRows)
+        weekDays.forEach((dateKey) => {
+          const row: (CalendarEvent | null)[] = Array.from({ length: visibleRows }, () => null)
+          ;(eventsByDate.get(dateKey) ?? [])
+            .filter((event) => event.pinned)
+            .forEach((event) => {
+              const lane = laneOf.get(event.id)
+              if (lane !== undefined && lane < visibleRows) row[lane] = event
+            })
+          byDate.set(dateKey, row)
+        })
+      }
+      return { lanesByDate: byDate, maxChipRows: maxRows }
+    }, [days, eventsByDate])
+
+    const neededCellHeight = neededCellHeightFor(density, maxChipRows)
+    // 사용자가 정한 높이가 있어도 칩이 잘리는 높이 밑으로는 내려가지 않는다.
+    const effectiveCellHeight = Math.max(neededCellHeight, dragCellHeight ?? cellHeight ?? 0)
+
+    /** 창 높이를 고려한 드래그 상한. 아래 일정 목록이 최소한은 남도록 한다. */
+    const clampCellHeight = (height: number) => {
+      const maxByWindow = Math.floor((window.innerHeight - 190) / GRID_ROWS)
+      const max = Math.max(neededCellHeight, Math.min(120, maxByWindow))
+      return Math.round(Math.min(max, Math.max(neededCellHeight, height)))
+    }
+
+    const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+      event.currentTarget.setPointerCapture(event.pointerId)
+      dragRef.current = { startClientY: event.clientY, startHeight: effectiveCellHeight }
+      latestHeightRef.current = effectiveCellHeight
+    }
+
+    const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current
+      if (!drag) return
+      // 달력 전체(6줄)가 포인터를 따라 움직이므로 이동량을 6으로 나눠 칸 높이로 환산한다.
+      const height = clampCellHeight(drag.startHeight + (event.clientY - drag.startClientY) / GRID_ROWS)
+      latestHeightRef.current = height
+      setDragCellHeight(height)
+    }
+
+    const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
+      if (!dragRef.current) return
+      dragRef.current = null
+      event.currentTarget.releasePointerCapture(event.pointerId)
+      if (latestHeightRef.current !== null) onCellHeightCommit(latestHeightRef.current)
+      setDragCellHeight(null)
+    }
+
+    const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      event.preventDefault()
+      onCellHeightCommit(clampCellHeight(effectiveCellHeight + (event.key === 'ArrowDown' ? 4 : -4)))
+    }
+
+    return (
+      <div className="px-3">
+        <div className="grid grid-cols-7 pb-1">
+          {WEEKDAY_LABELS.map((label, index) => (
+            <div key={label} className={cn('text-center text-xs font-medium', weekdayClass(index))}>
+              {label}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-y-0.5">
+          {days.map((dateKey, index) => {
+            const events = eventsByDate.get(dateKey) ?? []
+            const laneRow = lanesByDate.get(dateKey) ?? []
+            const pinnedCount = events.filter((event) => event.pinned).length
+            const hiddenPinnedCount = pinnedCount - laneRow.filter(Boolean).length
+            const unpinnedEvents = events.filter((event) => !event.pinned)
+            const isCurrentMonth = monthKeyOf(dateKey) === monthKey
+            const isSelected = dateKey === selectedDate
+            const isToday = dateKey === todayKey
+            const column = index % 7
+
+            return (
+              // 칸 안에 클릭 가능한 일정 칩(버튼)이 들어가므로 칸 자체는 button으로 두지 않는다.
+              <div
+                key={dateKey}
+                role="button"
+                tabIndex={0}
+                aria-label={dateKey}
+                aria-pressed={isSelected}
+                onClick={() => onSelect(dateKey)}
+                onKeyDown={(keyboardEvent) => {
+                  if (keyboardEvent.key !== 'Enter' && keyboardEvent.key !== ' ') return
+                  keyboardEvent.preventDefault()
+                  onSelect(dateKey)
+                }}
+                style={{ height: effectiveCellHeight }}
                 className={cn(
-                  'flex size-5 items-center justify-center rounded-full text-xs leading-none',
-                  column === 0 && 'text-red-500',
-                  column === 6 && 'text-blue-500',
-                  isToday && 'bg-primary font-semibold text-primary-foreground',
+                  'flex cursor-pointer flex-col items-center justify-start gap-px overflow-hidden rounded-lg pt-0.5 transition-colors duration-150 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary/50 active:scale-95',
+                  // ring-inset: 테두리를 칸 안쪽에 그려서 옆 칸의 hover 배경에 가려지지 않게 한다.
+                  isSelected && 'bg-accent ring-1 ring-inset ring-primary/60',
+                  !isCurrentMonth && 'opacity-35',
                 )}
               >
-                {Number(dateKey.slice(8))}
-              </span>
-              {visiblePinned.map((event) => (
                 <span
-                  key={event.id}
-                  title={`${event.startTime ? `${event.startTime} ` : ''}${event.title}`}
                   className={cn(
-                    'block h-3 w-full truncate rounded px-0.5 text-left text-[9px] leading-3',
-                    COLOR_CHIP_CLASS[event.color],
+                    'flex size-5 items-center justify-center rounded-full text-xs leading-none',
+                    column === 0 && 'text-red-500',
+                    column === 6 && 'text-blue-500',
+                    isToday && 'bg-primary font-semibold text-primary-foreground',
                   )}
                 >
-                  {event.startTime && <span className="mr-0.5 opacity-70">{event.startTime}</span>}
-                  {event.title}
+                  {Number(dateKey.slice(8))}
                 </span>
-              ))}
-              <span className="flex h-1.5 items-center gap-0.5">
-                {unpinnedEvents.slice(0, MAX_DOTS).map((event) => (
-                  <span key={event.id} className={cn('size-1.5 rounded-full', COLOR_DOT_CLASS[event.color])} />
-                ))}
-                {hiddenPinnedCount > 0 && <span className="text-[8px] leading-none opacity-70">+{hiddenPinnedCount}</span>}
-              </span>
-            </button>
-          )
-        })}
+                {laneRow.map((laneEvent, laneIndex) => {
+                  if (!laneEvent) return <span key={`empty-${laneIndex}`} className="h-3 w-full" />
+                  const isMultiDay = isMultiDayEvent(laneEvent)
+                  const isStart = dateKey === laneEvent.date
+                  const isEnd = dateKey === eventEndDate(laneEvent)
+                  // 제목은 시작 칸과 주가 바뀌는 칸에만 쓰고, 나머지 칸은 막대로만 이어지게 한다.
+                  const showsLabel = !isMultiDay || isStart || column === 0
+                  const chipTime = !isMultiDay
+                    ? laneEvent.startTime
+                    : isStart
+                      ? laneEvent.startTime
+                      : undefined
+                  return (
+                    <button
+                      key={laneEvent.id}
+                      type="button"
+                      aria-label={`${laneEvent.title} 일정 수정`}
+                      title={
+                        isMultiDay
+                          ? `${laneEvent.date} ~ ${eventEndDate(laneEvent)} ${laneEvent.title}`
+                          : `${laneEvent.startTime ? `${laneEvent.startTime} ` : ''}${laneEvent.title}`
+                      }
+                      onClick={(clickEvent) => {
+                        // 칩을 눌렀을 때는 날짜 선택으로 번지지 않고 바로 수정 창을 연다.
+                        clickEvent.stopPropagation()
+                        onEditEvent(laneEvent)
+                      }}
+                      className={cn(
+                        'block h-3 w-full cursor-pointer truncate px-0.5 text-left text-[9px] leading-3',
+                        COLOR_CHIP_CLASS[laneEvent.color],
+                        // 기간 일정은 중간 칸의 모서리를 없애 옆 칸과 한 막대로 붙어 보이게 한다.
+                        !isMultiDay && 'rounded',
+                        isMultiDay && (isStart || column === 0) && 'rounded-l',
+                        isMultiDay && (isEnd || column === 6) && 'rounded-r',
+                      )}
+                    >
+                      {showsLabel ? (
+                        <>
+                          {chipTime && <span className="mr-0.5 opacity-70">{chipTime}</span>}
+                          {laneEvent.title}
+                        </>
+                      ) : isEnd && laneEvent.endTime ? (
+                        <span className="block text-right opacity-70">{laneEvent.endTime}</span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+                <span className="flex h-1.5 items-center gap-0.5">
+                  {unpinnedEvents.slice(0, MAX_DOTS).map((event) => (
+                    <span key={event.id} className={cn('size-1.5 rounded-full', COLOR_DOT_CLASS[event.color])} />
+                  ))}
+                  {hiddenPinnedCount > 0 && (
+                    <span className="text-[8px] leading-none opacity-70">+{hiddenPinnedCount}</span>
+                  )}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="달력 높이 조절"
+          aria-valuemin={neededCellHeight}
+          aria-valuemax={120}
+          aria-valuenow={effectiveCellHeight}
+          title="끌어서 달력 영역 조절 · 두 번 클릭하면 자동 높이"
+          tabIndex={0}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onDoubleClick={onCellHeightReset}
+          onKeyDown={handleKeyDown}
+          className="group flex h-3 cursor-ns-resize touch-none items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          <span className="h-1 w-10 rounded-full bg-foreground/20 transition-colors duration-150 group-hover:bg-foreground/40" />
+        </div>
       </div>
-    </div>
-  )
-})
+    )
+  },
+)
 
 MonthGrid.displayName = 'MonthGrid'
