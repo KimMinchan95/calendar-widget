@@ -7,6 +7,7 @@ import {
   MAX_COMPACT_HEIGHT,
   useUpdateSettings,
 } from '@/features/settings/settings'
+import { useTexts } from '@/i18n'
 
 interface DragState {
   /** 드래그를 시작할 때의 화면 Y 좌표 */
@@ -28,6 +29,7 @@ const clampHeight = (height: number) => {
  * 손을 떼면 높이를 settings.json(데이터 폴더)에 저장한다.
  */
 export const CompactResizeHandle = () => {
+  const texts = useTexts()
   const { mutate: updateSettings } = useUpdateSettings()
   const dragRef = useRef<DragState | null>(null)
   const pendingHeightRef = useRef<number | null>(null)
@@ -80,8 +82,8 @@ export const CompactResizeHandle = () => {
     <div
       role="separator"
       aria-orientation="horizontal"
-      aria-label="아래로 늘리기"
-      title="아래로 끌어서 일정 목록 늘리기"
+      aria-label={texts.resizeWindow}
+      title={texts.resizeWindowHint}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}

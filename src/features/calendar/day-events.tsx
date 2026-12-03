@@ -1,12 +1,15 @@
 import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { fill, useLanguage, useTexts } from '@/i18n'
 import { cn } from '@/lib/utils'
 
-import { formatDateLabel } from './date-utils'
+import { diffDays, formatDateLabel, toDateKey } from './date-utils'
 import { COLOR_DOT_CLASS } from './event-colors'
+import { setEventDragData } from './event-drag'
 import { formatEventSchedule, formatShortDate } from './event-format'
 import { eventEndDate, isMultiDayEvent } from './event-range'
+import { getHoliday } from './holidays'
 import type { Density } from './density'
 import type { CalendarEvent } from './types'
 
@@ -36,6 +39,20 @@ const DENSITY_STYLE = {
   },
 } as const satisfies Record<Density, Record<string, string>>
 
+/** 오늘 기준 D-day 표기 (예: D-12, D-Day, D+3) */
+const formatDday = (event: CalendarEvent) => {
+  const diff = diffDays(toDateKey(new Date()), event.date)
+  if (diff === 0) return 'D-Day'
+  return diff > 0 ? `D-${diff}` : `D+${-diff}`
+}
+
+const DdayBadge = ({ event }: { event: CalendarEvent }) =>
+  event.dday ? (
+    <span className="inline-flex shrink-0 items-center rounded-full bg-primary/15 px-1.5 py-px font-semibold text-primary">
+      {formatDday(event)}
+    </span>
+  ) : null
+
 /** 기간 일정의 시작·종료 한쪽을 작은 상자로 묶어 보여주는 표기 */
 const RangePart = ({ dateKey, time }: { dateKey: string; time?: string }) => (
   <span className="inline-flex items-center gap-1 rounded-md bg-foreground/10 px-1 py-px whitespace-nowrap">
@@ -50,51 +67,72 @@ const RangePart = ({ dateKey, time }: { dateKey: string; time?: string }) => (
  * 종일 일정은 글자 대신 작은 배지로, 하루짜리 시간 일정은 기존처럼 텍스트로 보여준다.
  */
 const ScheduleLabel = ({ event, className }: { event: CalendarEvent; className?: string }) => {
+  const language = useLanguage()
+  const texts = useTexts()
   if (isMultiDayEvent(event)) {
     return (
       <span className={cn(className, 'inline-flex items-center gap-1')}>
+        <DdayBadge event={event} />
         <RangePart dateKey={event.date} time={event.startTime} />
         <ArrowRight className="size-3 shrink-0 text-muted-foreground" aria-hidden />
         <RangePart dateKey={eventEndDate(event)} time={event.endTime} />
       </span>
     )
   }
-  if (event.startTime) return <span className={className}>{formatEventSchedule(event)}</span>
+  if (event.startTime)
+    return (
+      <span className={cn(className, 'inline-flex items-center gap-1')}>
+        <DdayBadge event={event} />
+        <span>{formatEventSchedule(event, language)}</span>
+      </span>
+    )
   return (
-    <span
-      className={cn(
-        className,
-        'inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-1.5 py-px font-medium',
-      )}
-    >
-      종일
+    <span className={cn(className, 'inline-flex items-center gap-1')}>
+      <DdayBadge event={event} />
+      <span className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-1.5 py-px font-medium">
+        {texts.allDay}
+      </span>
     </span>
   )
 }
 
 export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }: DayEventsProps) => {
+  const language = useLanguage()
+  const texts = useTexts()
   const style = DENSITY_STYLE[density]
 
   return (
     <section className={cn('flex min-h-0 flex-1 flex-col border-t px-3', style.section)}>
       <div className="flex items-center justify-between pb-1">
-        <h2 className="text-sm font-semibold">{formatDateLabel(dateKey)}</h2>
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+          {formatDateLabel(dateKey, language)}
+          {getHoliday(dateKey) && (
+            <span className="rounded-full bg-red-500/15 px-1.5 py-px text-[10px] font-medium text-red-500">
+              {getHoliday(dateKey)}
+            </span>
+          )}
+        </h2>
         <Button size="sm" variant="ghost" onClick={onAdd}>
           <Plus className="size-3.5" />
-          일정 추가
+          {texts.addEvent}
         </Button>
       </div>
       {events.length === 0 ? (
-        <p className="py-4 text-center text-xs text-muted-foreground">등록된 일정이 없어요</p>
+        <p className="py-4 text-center text-xs text-muted-foreground">
+          {texts.noEvents}
+        </p>
       ) : (
         <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">
           {events.map((event) => (
             <li key={event.id} className="group relative flex items-center gap-1">
               <button
                 type="button"
+                draggable
+                title={texts.dragToMove}
+                onDragStart={(dragEvent) => setEventDragData(dragEvent.dataTransfer, event)}
                 onClick={() => onEdit(event)}
                 className={cn(
-                  'flex min-w-0 flex-1 rounded-lg text-left transition-colors duration-150 hover:bg-accent active:scale-[0.99]',
+                  'flex min-w-0 flex-1 cursor-grab rounded-lg text-left transition-colors duration-150 hover:bg-accent active:scale-[0.99] active:cursor-grabbing',
                   style.row,
                 )}
               >
@@ -121,7 +159,7 @@ export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }:
               <Button
                 size="icon"
                 variant="destructive"
-                aria-label={`${event.title} 삭제`}
+                aria-label={fill(texts.deleteEvent, { title: event.title })}
                 className={cn(
                   'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100',
                   // compact는 삭제 영역을 따로 차지하지 않고 행 오른쪽 위에 겹쳐 보여준다.

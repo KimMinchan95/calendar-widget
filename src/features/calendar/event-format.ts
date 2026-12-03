@@ -1,3 +1,5 @@
+import { getTexts, type Language } from '@/i18n'
+
 import { eventEndDate, isMultiDayEvent } from './event-range'
 import type { CalendarEvent } from './types'
 
@@ -5,8 +7,8 @@ import type { CalendarEvent } from './types'
  * 일정의 시간 표시 문자열을 만든다.
  * 시작 시간이 없으면 종일 일정으로 본다.
  */
-export const formatEventTime = (event: CalendarEvent) => {
-  if (!event.startTime) return '종일'
+export const formatEventTime = (event: CalendarEvent, language: Language = 'ko') => {
+  if (!event.startTime) return getTexts(language).allDay
   return event.endTime ? `${event.startTime} – ${event.endTime}` : event.startTime
 }
 
@@ -19,8 +21,8 @@ export const formatShortDate = (dateKey: string) =>
  * 기간 일정은 기간(M/D~M/D)을 보여주되, 시간이 있으면 시작·종료 시간도 함께 보여준다.
  * 하루 일정은 기존처럼 시간만 보여준다.
  */
-export const formatEventSchedule = (event: CalendarEvent) => {
-  if (!isMultiDayEvent(event)) return formatEventTime(event)
+export const formatEventSchedule = (event: CalendarEvent, language: Language = 'ko') => {
+  if (!isMultiDayEvent(event)) return formatEventTime(event, language)
   const range = `${formatShortDate(event.date)}~${formatShortDate(eventEndDate(event))}`
   if (!event.startTime) return range
   return event.endTime

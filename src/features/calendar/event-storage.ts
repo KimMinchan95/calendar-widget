@@ -27,6 +27,17 @@ export const readMonthEvents = async (monthKey: string) => {
   return sortEvents(Array.isArray(file?.events) ? file.events : [])
 }
 
+/** 저장된 모든 달 파일의 일정을 id 중복 없이 합쳐 돌려준다. 반복 일정·백업·목록 조회에서 쓴다. */
+export const readAllEvents = async () => {
+  const names = await dataStore.list('events').catch(() => [] as string[])
+  const monthKeys = names
+    .filter((name) => /^\d{4}-\d{2}\.json$/.test(name))
+    .map((name) => name.slice(0, 7))
+  const all: CalendarEvent[] = []
+  for (const monthKey of monthKeys) all.push(...(await readMonthEvents(monthKey)))
+  return dedupeById(all)
+}
+
 const writeMonthEvents = (monthKey: string, events: CalendarEvent[]) =>
   dataStore.write(monthPath(monthKey), { events: sortEvents(events) } satisfies MonthFile)
 

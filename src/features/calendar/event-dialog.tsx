@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input, Textarea } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { useTexts } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 import { addMinutesToDateTime, durationMinutesBetween, toDateKey } from './date-utils'
@@ -45,6 +46,7 @@ interface TimeSelectProps {
 
 /** 시와 분을 따로 고르는 시간 선택. 분은 5분 단위로만 고를 수 있다. */
 const TimeSelect = ({ value, onChange, label }: TimeSelectProps) => {
+  const texts = useTexts()
   const [hour = '', minute = ''] = value ? value.split(':') : []
   // 예전에 5분 단위가 아닌 시간으로 저장된 일정도 값을 잃지 않도록 그 분을 목록에 끼워 넣는다.
   const minuteOptions =
@@ -55,12 +57,12 @@ const TimeSelect = ({ value, onChange, label }: TimeSelectProps) => {
   return (
     <span className="flex shrink-0 items-center gap-0.5">
       <select
-        aria-label={`${label} 시`}
+        aria-label={`${label} ${texts.hour}`}
         className={timeSelectClassName}
         value={hour}
         onChange={(event) => onChange(`${event.target.value}:${minute || '00'}`)}
       >
-        {hour === '' && <option value="">시</option>}
+        {hour === '' && <option value="">{texts.hourPlaceholder}</option>}
         {HOUR_OPTIONS.map((option) => (
           <option key={option} value={option}>
             {option}
@@ -69,12 +71,12 @@ const TimeSelect = ({ value, onChange, label }: TimeSelectProps) => {
       </select>
       <span className="text-muted-foreground">:</span>
       <select
-        aria-label={`${label} 분`}
+        aria-label={`${label} ${texts.minute}`}
         className={timeSelectClassName}
         value={minute}
         onChange={(event) => onChange(`${hour || '09'}:${event.target.value}`)}
       >
-        {minute === '' && <option value="">분</option>}
+        {minute === '' && <option value="">{texts.minutePlaceholder}</option>}
         {minuteOptions.map((option) => (
           <option key={option} value={option}>
             {option}
@@ -112,10 +114,15 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
       color: event?.color ?? 'blue',
       memo: event?.memo ?? '',
       pinned: event?.pinned ?? false,
+      dday: event?.dday ?? false,
+      reminderMinutes: event?.reminderMinutes ?? -1,
       // 새 일정은 기본이 종일이고, 기존 일정은 시작 시간이 없을 때만 종일이다.
       allDay: event ? !event.startTime : true,
+      repeatFrequency: event?.repeat?.frequency ?? 'none',
+      repeatUntil: event?.repeat?.until ?? '',
     },
   })
+  const texts = useTexts()
   const color = watch('color')
   const allDay = watch('allDay')
   const startDateField = register('date')
@@ -123,6 +130,7 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
   const watchedEndDate = watch('endDate')
   const watchedStartTime = watch('startTime')
   const watchedEndTime = watch('endTime')
+  const repeatFrequency = watch('repeatFrequency')
   const isMultiDay = watchedEndDate > watchedDate
 
   /** 지금 입력된 시작~종료 간격(분). 알 수 없거나 올바르지 않으면 기본 길이를 쓴다. */
@@ -181,19 +189,19 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
   return (
     <form onSubmit={handleSubmit((values) => onSubmit(values, event))} className="flex flex-col gap-3">
       <div>
-        <Input placeholder="제목" autoFocus aria-label="제목" {...register('title')} />
+        <Input placeholder={texts.titlePlaceholder} autoFocus aria-label={texts.titlePlaceholder} {...register('title')} />
         <FieldError message={errors.title?.message} />
       </div>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm">종일</span>
-        <Switch checked={allDay} onChange={changeAllDay} label="종일" />
+        <span className="text-sm">{texts.allDay}</span>
+        <Switch checked={allDay} onChange={changeAllDay} label={texts.allDay} />
       </div>
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
-          <span className="w-8 shrink-0 text-sm">시작</span>
+          <span className="w-8 shrink-0 text-sm">{texts.start}</span>
           <Input
             type="date"
-            aria-label="시작일"
+            aria-label={texts.startDate}
             className="min-w-0 flex-1"
             {...startDateField}
             onChange={(event) => {
@@ -202,16 +210,16 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
             }}
           />
           {!allDay && (
-            <TimeSelect label="시작 시간" value={watchedStartTime} onChange={handleStartTimeChange} />
+            <TimeSelect label={texts.startTime} value={watchedStartTime} onChange={handleStartTimeChange} />
           )}
         </div>
         <FieldError message={errors.date?.message ?? errors.startTime?.message} />
         <div className="flex items-center gap-2">
-          <span className="w-8 shrink-0 text-sm">종료</span>
-          <Input type="date" aria-label="종료일" className="min-w-0 flex-1" {...register('endDate')} />
+          <span className="w-8 shrink-0 text-sm">{texts.end}</span>
+          <Input type="date" aria-label={texts.endDate} className="min-w-0 flex-1" {...register('endDate')} />
           {!allDay && (
             <TimeSelect
-              label="종료 시간"
+              label={texts.endTime}
               value={watchedEndTime}
               onChange={(value) => setValue('endTime', value)}
             />
@@ -219,10 +227,57 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
         </div>
         <FieldError message={errors.endDate?.message ?? errors.endTime?.message} />
         {isMultiDay && (
-          <p className="text-xs text-muted-foreground">종료일까지 기간 일정으로 표시돼요</p>
+          <p className="text-xs text-muted-foreground">
+            {texts.multiDayHint}
+          </p>
         )}
       </div>
-      <div className="flex items-center gap-2" role="radiogroup" aria-label="색상">
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <span className="w-8 shrink-0 text-sm">{texts.repeat}</span>
+          <select
+            aria-label={texts.repeat}
+            className={cn(timeSelectClassName, 'flex-1')}
+            {...register('repeatFrequency')}
+          >
+            <option value="none">{texts.repeatNone}</option>
+            <option value="weekly">{texts.repeatWeekly}</option>
+            <option value="monthly">{texts.repeatMonthly}</option>
+            <option value="yearly">{texts.repeatYearly}</option>
+          </select>
+          {repeatFrequency !== 'none' && (
+            <Input
+              type="date"
+              aria-label={texts.repeatUntil}
+              className="min-w-0 flex-1"
+              {...register('repeatUntil')}
+            />
+          )}
+        </div>
+        {repeatFrequency !== 'none' && (
+          <p className="text-xs text-muted-foreground">
+            {texts.repeatHint}
+            {event?.repeat && texts.repeatSeriesHint}
+          </p>
+        )}
+        <FieldError message={errors.repeatUntil?.message} />
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-8 shrink-0 text-sm">{texts.alert}</span>
+        <select
+          aria-label={texts.alert}
+          className={cn(timeSelectClassName, 'flex-1')}
+          {...register('reminderMinutes', { valueAsNumber: true })}
+        >
+          <option value={-1}>{texts.alertNone}</option>
+          <option value={0}>{texts.alertAtStart}</option>
+          <option value={10}>{texts.alert10}</option>
+          <option value={30}>{texts.alert30}</option>
+          <option value={60}>{texts.alert60}</option>
+          <option value={1440}>{texts.alertDay}</option>
+        </select>
+      </div>
+      <div className="flex items-center gap-2" role="radiogroup" aria-label={texts.color}>
         {EVENT_COLORS.map((item) => (
           <button
             key={item}
@@ -241,32 +296,42 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
       </div>
       <label className="flex cursor-pointer items-center justify-between gap-2">
         <span className="text-sm">
-          캘린더에 고정
-          <span className="block text-xs text-muted-foreground">날짜 칸에 제목을 바로 표시해요</span>
+          {texts.pinToCalendar}
+          <span className="block text-xs text-muted-foreground">{texts.pinDescription}</span>
         </span>
         <input type="checkbox" className="size-4 accent-primary" {...register('pinned')} />
       </label>
-      <Textarea placeholder="메모" aria-label="메모" {...register('memo')} />
+      <label className="flex cursor-pointer items-center justify-between gap-2">
+        <span className="text-sm">
+          {texts.showDday}
+          <span className="block text-xs text-muted-foreground">{texts.ddayDescription}</span>
+        </span>
+        <input type="checkbox" className="size-4 accent-primary" {...register('dday')} />
+      </label>
+      <Textarea placeholder={texts.notes} aria-label={texts.notes} {...register('memo')} />
       <FieldError message={errors.memo?.message} />
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onCancel}>
-          취소
+          {texts.cancel}
         </Button>
         <Button type="submit" disabled={isSaving}>
-          {event ? '저장' : '추가'}
+          {event ? texts.save : texts.add}
         </Button>
       </div>
     </form>
   )
 }
 
-export const EventDialog = ({ open, onOpenChange, ...formProps }: EventDialogProps) => (
-  <Dialog open={open} onOpenChange={onOpenChange}>
-    {/* 창이 커도 입력 폼이 옆으로 늘어나지 않도록 너비를 제한하고 가운데에 둔다. */}
-    <DialogContent className="mx-auto max-w-[400px]">
-      <DialogTitle className="mb-3">{formProps.event ? '일정 수정' : '일정 추가'}</DialogTitle>
-      <DialogDescription className="sr-only">일정 정보를 입력하세요</DialogDescription>
-      <EventForm {...formProps} onCancel={() => onOpenChange(false)} />
-    </DialogContent>
-  </Dialog>
-)
+export const EventDialog = ({ open, onOpenChange, ...formProps }: EventDialogProps) => {
+  const texts = useTexts()
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* 창이 커도 입력 폼이 옆으로 늘어나지 않도록 너비를 제한하고 가운데에 둔다. */}
+      <DialogContent className="mx-auto max-w-[400px]">
+        <DialogTitle className="mb-3">{formProps.event ? texts.eventEditTitle : texts.eventAddTitle}</DialogTitle>
+        <DialogDescription className="sr-only">{texts.eventDialogDescription}</DialogDescription>
+        <EventForm {...formProps} onCancel={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  )
+}

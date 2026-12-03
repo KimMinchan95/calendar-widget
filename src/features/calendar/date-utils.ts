@@ -1,4 +1,8 @@
+import { getTexts, type Language } from '@/i18n'
+
 export const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'] as const
+
+export type { Language }
 
 const pad = (value: number) => String(value).padStart(2, '0')
 
@@ -49,14 +53,20 @@ export const getMonthGrid = (monthKey: string) => {
   )
 }
 
-export const formatMonthTitle = (monthKey: string) => {
+export const formatMonthTitle = (monthKey: string, language: Language = 'ko') => {
   const { year, month } = parseMonthKey(monthKey)
-  return `${year}년 ${month}월`
+  return language === 'en'
+    ? `${getTexts(language).monthsFull[month - 1]} ${year}`
+    : `${year}년 ${month}월`
 }
 
-export const formatDateLabel = (dateKey: string) => {
+export const formatDateLabel = (dateKey: string, language: Language = 'ko') => {
   const date = parseDateKey(dateKey)
-  return `${date.getMonth() + 1}월 ${date.getDate()}일 (${WEEKDAY_LABELS[date.getDay()]})`
+  const texts = getTexts(language)
+  if (language === 'en') {
+    return `${texts.monthsShort[date.getMonth()]} ${date.getDate()} (${texts.weekdays[date.getDay()]})`
+  }
+  return `${date.getMonth() + 1}월 ${date.getDate()}일 (${texts.weekdays[date.getDay()]})`
 }
 
 /** dateKey에 days를 더한 dateKey를 돌려준다. */
@@ -85,6 +95,10 @@ export const monthsInRange = (startKey: string, endKey: string) => {
 
 /** 시작일부터 종료일까지의 일수(양쪽 포함)를 돌려준다. */
 export const rangeDayCount = (startKey: string, endKey: string) => eachDateInRange(startKey, endKey).length
+
+/** fromKey에서 toKey까지의 일수 차이(toKey - fromKey) */
+export const diffDays = (fromKey: string, toKey: string) =>
+  Math.round((Date.parse(`${toKey}T00:00:00Z`) - Date.parse(`${fromKey}T00:00:00Z`)) / 86_400_000)
 
 /** 날짜+시간에 분을 더한 날짜와 시간을 돌려준다. 자정을 넘기면 날짜도 함께 옮겨간다. */
 export const addMinutesToDateTime = (dateKey: string, time: string, minutes: number) => {

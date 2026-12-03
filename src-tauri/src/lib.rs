@@ -19,6 +19,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         // 창 크기는 데이터 폴더의 settings.json으로 직접 관리하므로 위치만 복원한다.
         .plugin(
@@ -35,7 +36,10 @@ pub fn run() {
             storage::get_data_dir,
             storage::set_data_dir,
             storage::read_data,
+            storage::list_data,
             storage::write_data,
+            storage::export_file,
+            storage::import_file,
             storage::reveal_data_dir,
         ])
         .setup(|app| {

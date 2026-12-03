@@ -3,6 +3,7 @@ import { Popover as PopoverPrimitive } from 'radix-ui'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { useLanguage, useTexts } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 import {
@@ -29,6 +30,8 @@ const isValidYear = (year: number) => Number.isInteger(year) && year >= MIN_YEAR
  * 연도는 화살표 또는 직접 입력으로 바꾸고, 월은 한 번에 선택한다.
  */
 export const MonthPicker = ({ monthKey, onSelect }: MonthPickerProps) => {
+  const language = useLanguage()
+  const texts = useTexts()
   const { year: viewYear, month: viewMonth } = parseMonthKey(monthKey)
   const [isOpen, setIsOpen] = useState(false)
   const [yearText, setYearText] = useState(String(viewYear))
@@ -61,10 +64,10 @@ export const MonthPicker = ({ monthKey, onSelect }: MonthPickerProps) => {
   return (
     <PopoverPrimitive.Root open={isOpen} onOpenChange={handleOpenChange}>
       <PopoverPrimitive.Trigger
-        aria-label="연도와 월 선택"
+        aria-label={texts.selectYearMonth}
         className="min-w-24 rounded-lg px-2 py-1 text-center text-base font-semibold transition-colors duration-150 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary/50 active:scale-95"
       >
-        {formatMonthTitle(monthKey)}
+        {formatMonthTitle(monthKey, language)}
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
@@ -74,7 +77,7 @@ export const MonthPicker = ({ monthKey, onSelect }: MonthPickerProps) => {
           className="z-50 w-64 rounded-2xl border bg-popover p-3 shadow-xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <div className="flex items-center justify-between pb-2">
-            <Button size="icon" variant="ghost" aria-label="이전 해" onClick={() => shiftYear(-1)}>
+            <Button size="icon" variant="ghost" aria-label={texts.previousYear} onClick={() => shiftYear(-1)}>
               <ChevronLeft className="size-4" />
             </Button>
             <label className="flex items-center gap-1 text-sm font-semibold">
@@ -84,7 +87,7 @@ export const MonthPicker = ({ monthKey, onSelect }: MonthPickerProps) => {
                 min={MIN_YEAR}
                 max={MAX_YEAR}
                 value={yearText}
-                aria-label="연도"
+                aria-label={texts.year}
                 aria-invalid={!hasValidYear}
                 onChange={(event) => setYearText(event.target.value)}
                 className={cn(
@@ -92,9 +95,9 @@ export const MonthPicker = ({ monthKey, onSelect }: MonthPickerProps) => {
                   !hasValidYear && 'border-destructive',
                 )}
               />
-              년
+              {texts.yearSuffix}
             </label>
-            <Button size="icon" variant="ghost" aria-label="다음 해" onClick={() => shiftYear(1)}>
+            <Button size="icon" variant="ghost" aria-label={texts.nextYear} onClick={() => shiftYear(1)}>
               <ChevronRight className="size-4" />
             </Button>
           </div>
@@ -118,13 +121,13 @@ export const MonthPicker = ({ monthKey, onSelect }: MonthPickerProps) => {
                     isViewing && 'bg-primary text-primary-foreground hover:bg-primary hover:opacity-90',
                   )}
                 >
-                  {month}월
+                  {texts.monthsShort[month - 1]}
                 </button>
               )
             })}
           </div>
           <Button size="sm" variant="outline" className="mt-2 w-full" onClick={selectToday}>
-            이번 달로 이동
+            {texts.goToThisMonth}
           </Button>
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>

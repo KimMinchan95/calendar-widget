@@ -10,6 +10,16 @@ export const MAX_EVENT_RANGE_DAYS = 366
 
 export type EventColor = (typeof EVENT_COLORS)[number]
 
+export const REPEAT_FREQUENCIES = ['weekly', 'monthly', 'yearly'] as const
+export type RepeatFrequency = (typeof REPEAT_FREQUENCIES)[number]
+
+/** 반복 규칙. until이 없으면 무기한 반복된다. */
+export interface RepeatRule {
+  frequency: RepeatFrequency
+  /** 마지막으로 반복되는 날짜(YYYY-MM-DD). 이 날짜에 시작하는 일정까지 포함한다. */
+  until?: string
+}
+
 const timeSchema = z.string().regex(/^(\d{2}:\d{2})?$/, '시간 형식이 올바르지 않아요')
 
 export const eventFormSchema = z
@@ -22,7 +32,12 @@ export const eventFormSchema = z
     color: z.enum(EVENT_COLORS),
     memo: z.string().max(1000, '1000자 이내로 입력해주세요'),
     pinned: z.boolean(),
+    dday: z.boolean(),
+    /** 알림 시점(분 전). -1이면 알림 없음 */
+    reminderMinutes: z.number(),
     allDay: z.boolean(),
+    repeatFrequency: z.enum(['none', ...REPEAT_FREQUENCIES]),
+    repeatUntil: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, '반복 종료일 형식이 올바르지 않아요'),
   })
   .refine((value) => value.allDay || !!value.startTime, {
     message: '시작 시간을 입력해주세요',
@@ -53,6 +68,10 @@ export const eventFormSchema = z
     },
     { message: `기간은 ${MAX_EVENT_RANGE_DAYS}일까지만 잡을 수 있어요`, path: ['endDate'] },
   )
+  .refine((value) => value.repeatFrequency === 'none' || !value.repeatUntil || value.repeatUntil >= value.date, {
+    message: '반복 종료일이 시작일보다 빨라요',
+    path: ['repeatUntil'],
+  })
 
 export type EventFormValues = z.infer<typeof eventFormSchema>
 
@@ -69,6 +88,17 @@ export interface CalendarEvent {
   memo?: string
   /** true이면 월 캘린더의 날짜 칸에 제목을 바로 표시한다. */
   pinned?: boolean
+  /** true이면 목록에서 오늘 기준 D-day를 함께 표시한다. */
+  dday?: boolean
+  /** 시작 몇 분 전에 알림을 보낼지. 없으면 알림을 보내지 않는다. 종일 일정은 당일 오전 9시 기준 */
+  reminderMinutes?: number
+  /** 반복 일정이면 반복 규칙. date가 첫 일정(시리즈 시작)이다. */
+  repeat?: RepeatRule
+  /**
+   * 화면 표시용으로 펼친 반복 회차일 때만 있는 시리즈 시작일.
+   * 저장되지 않으며, 수정·삭제 시 시리즈 원본을 찾기 위해 쓴다.
+   */
+  seriesStartDate?: string
 }
 
 export interface MonthFile {

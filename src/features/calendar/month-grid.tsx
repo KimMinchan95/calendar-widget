@@ -1,10 +1,13 @@
 import { memo, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react'
 
+import { fill, useTexts } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 import { COLOR_CHIP_CLASS, COLOR_DOT_CLASS } from './event-colors'
-import { WEEKDAY_LABELS, getMonthGrid, monthKeyOf, toDateKey } from './date-utils'
+import { getMonthGrid, monthKeyOf, toDateKey } from './date-utils'
+import { getEventDragPayload, setEventDragData } from './event-drag'
 import { eventEndDate, isMultiDayEvent } from './event-range'
+import { getHoliday } from './holidays'
 import { MAX_PINNED_EVENTS_PER_DATE, type CalendarEvent } from './types'
 import type { Density } from './density'
 
@@ -15,6 +18,8 @@ interface MonthGridProps {
   onSelect: (dateKey: string) => void
   /** 고정 일정 칩을 정확히 클릭했을 때 그 일정 수정을 연다. */
   onEditEvent: (event: CalendarEvent) => void
+  /** 일정을 끌어 다른 날짜 칸에 놓았을 때 그 날짜로 옮긴다. */
+  onMoveEvent: (event: CalendarEvent, targetDate: string) => void
   density: Density
   /** 사용자가 드래그로 정해 저장해 둔 칸 높이(픽셀). null이면 자동 */
   cellHeight: number | null
@@ -27,6 +32,12 @@ const GRID_ROWS = 6
 
 /** 달력에 한 번에 보여줄 수 있는 고정 일정 칩 개수 */
 const MAX_VISIBLE_CHIPS = MAX_PINNED_EVENTS_PER_DATE
+
+/**
+ * compact는 창 높이가 낮아 칩을 4줄까지 쌓으면 달력이 아래로 넘친다.
+ * compact에서는 2줄까지만 보여주고 나머지는 +N으로 접는다(아래 목록에서는 모두 보인다).
+ */
+const visibleChipCap = (density: Density) => (density === 'compact' ? 2 : MAX_VISIBLE_CHIPS)
 
 /** 칩 줄 수(0~4)에 따라 필요한 최소 칸 높이(픽셀). 이보다 작아지면 칩이 잘리므로 드래그 하한으로 쓴다. */
 const NEEDED_CELL_HEIGHT: Record<Density, readonly number[]> = {
@@ -52,14 +63,18 @@ export const MonthGrid = memo(
     eventsByDate,
     onSelect,
     onEditEvent,
+    onMoveEvent,
     density,
     cellHeight,
     onCellHeightCommit,
     onCellHeightReset,
   }: MonthGridProps) => {
+    const texts = useTexts()
+    const weekdayLabels = texts.weekdays
     const days = useMemo(() => getMonthGrid(monthKey), [monthKey])
     const todayKey = toDateKey(new Date())
     const [dragCellHeight, setDragCellHeight] = useState<number | null>(null)
+    const [dropTargetDate, setDropTargetDate] = useState<string | null>(null)
     const dragRef = useRef<DragState | null>(null)
     const latestHeightRef = useRef<number | null>(null)
 
@@ -109,7 +124,7 @@ export const MonthGrid = memo(
           laneOf.set(event.id, assigned)
         })
 
-        const visibleRows = Math.min(lanes.length, MAX_VISIBLE_CHIPS)
+        const visibleRows = Math.min(lanes.length, visibleChipCap(density))
         maxRows = Math.max(maxRows, visibleRows)
         weekDays.forEach((dateKey) => {
           const row: (CalendarEvent | null)[] = Array.from({ length: visibleRows }, () => null)
@@ -123,7 +138,7 @@ export const MonthGrid = memo(
         })
       }
       return { lanesByDate: byDate, maxChipRows: maxRows }
-    }, [days, eventsByDate])
+    }, [days, eventsByDate, density])
 
     const neededCellHeight = neededCellHeightFor(density, maxChipRows)
     // 사용자가 정한 높이가 있어도 칩이 잘리는 높이 밑으로는 내려가지 않는다.
@@ -168,7 +183,7 @@ export const MonthGrid = memo(
     return (
       <div className="px-3">
         <div className="grid grid-cols-7 pb-1">
-          {WEEKDAY_LABELS.map((label, index) => (
+          {weekdayLabels.map((label, index) => (
             <div key={label} className={cn('text-center text-xs font-medium', weekdayClass(index))}>
               {label}
             </div>
@@ -184,6 +199,7 @@ export const MonthGrid = memo(
             const isCurrentMonth = monthKeyOf(dateKey) === monthKey
             const isSelected = dateKey === selectedDate
             const isToday = dateKey === todayKey
+            const holiday = getHoliday(dateKey)
             const column = index % 7
 
             return (
@@ -192,7 +208,8 @@ export const MonthGrid = memo(
                 key={dateKey}
                 role="button"
                 tabIndex={0}
-                aria-label={dateKey}
+                aria-label={holiday ? `${dateKey} ${holiday}` : dateKey}
+                title={holiday}
                 aria-pressed={isSelected}
                 onClick={() => onSelect(dateKey)}
                 onKeyDown={(keyboardEvent) => {
@@ -200,11 +217,28 @@ export const MonthGrid = memo(
                   keyboardEvent.preventDefault()
                   onSelect(dateKey)
                 }}
+                onDragOver={(dragEvent) => {
+                  dragEvent.preventDefault()
+                  dragEvent.dataTransfer.dropEffect = 'move'
+                  setDropTargetDate(dateKey)
+                }}
+                onDragLeave={() => setDropTargetDate((current) => (current === dateKey ? null : current))}
+                onDrop={(dragEvent) => {
+                  dragEvent.preventDefault()
+                  setDropTargetDate(null)
+                  const payload = getEventDragPayload(dragEvent.dataTransfer)
+                  if (!payload) return
+                  const dragged = [...eventsByDate.values()]
+                    .flat()
+                    .find((item) => item.id === payload.id && item.date === payload.date)
+                  if (dragged) onMoveEvent(dragged, dateKey)
+                }}
                 style={{ height: effectiveCellHeight }}
                 className={cn(
                   'flex cursor-pointer flex-col items-center justify-start gap-px overflow-hidden rounded-lg pt-0.5 transition-colors duration-150 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary/50 active:scale-95',
                   // ring-inset: 테두리를 칸 안쪽에 그려서 옆 칸의 hover 배경에 가려지지 않게 한다.
                   isSelected && 'bg-accent ring-1 ring-inset ring-primary/60',
+                  dropTargetDate === dateKey && 'bg-primary/15 ring-1 ring-inset ring-primary/70',
                   !isCurrentMonth && 'opacity-35',
                 )}
               >
@@ -213,6 +247,7 @@ export const MonthGrid = memo(
                     'flex size-5 items-center justify-center rounded-full text-xs leading-none',
                     column === 0 && 'text-red-500',
                     column === 6 && 'text-blue-500',
+                    holiday && 'font-medium text-red-500',
                     isToday && 'bg-primary font-semibold text-primary-foreground',
                   )}
                 >
@@ -234,19 +269,23 @@ export const MonthGrid = memo(
                     <button
                       key={laneEvent.id}
                       type="button"
-                      aria-label={`${laneEvent.title} 일정 수정`}
+                      aria-label={
+                        fill(texts.editEvent, { title: laneEvent.title })
+                      }
                       title={
                         isMultiDay
                           ? `${laneEvent.date} ~ ${eventEndDate(laneEvent)} ${laneEvent.title}`
                           : `${laneEvent.startTime ? `${laneEvent.startTime} ` : ''}${laneEvent.title}`
                       }
+                      draggable
+                      onDragStart={(dragEvent) => setEventDragData(dragEvent.dataTransfer, laneEvent)}
                       onClick={(clickEvent) => {
                         // 칩을 눌렀을 때는 날짜 선택으로 번지지 않고 바로 수정 창을 연다.
                         clickEvent.stopPropagation()
                         onEditEvent(laneEvent)
                       }}
                       className={cn(
-                        'block h-3 w-full cursor-pointer truncate px-0.5 text-left text-[9px] leading-3',
+                        'block h-3 w-full cursor-grab truncate px-0.5 text-left text-[9px] leading-3 active:cursor-grabbing',
                         COLOR_CHIP_CLASS[laneEvent.color],
                         // 기간 일정은 중간 칸의 모서리를 없애 옆 칸과 한 막대로 붙어 보이게 한다.
                         !isMultiDay && 'rounded',
@@ -280,11 +319,11 @@ export const MonthGrid = memo(
         <div
           role="separator"
           aria-orientation="horizontal"
-          aria-label="달력 높이 조절"
+          aria-label={texts.resizeCalendar}
           aria-valuemin={neededCellHeight}
           aria-valuemax={120}
           aria-valuenow={effectiveCellHeight}
-          title="끌어서 달력 영역 조절 · 두 번 클릭하면 자동 높이"
+          title={texts.resizeCalendarHint}
           tabIndex={0}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}

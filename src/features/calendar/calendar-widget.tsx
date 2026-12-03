@@ -1,99 +1,177 @@
-import { useState } from 'react'
-import { message } from '@tauri-apps/plugin-dialog'
-import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Settings as SettingsIcon } from 'lucide-react'
+import { useState } from 'react';
+import { message } from '@tauri-apps/plugin-dialog';
+import {
+  ChevronLeft,
+  ChevronRight,
+  List,
+  Maximize2,
+  Minimize2,
+  Settings as SettingsIcon,
+} from 'lucide-react';
 
-import { Button } from '@/components/ui/button'
-import { SettingsDialog } from '@/features/settings/settings-dialog'
-import { useSettings, useUpdateSettings } from '@/features/settings/settings'
-import { useWindowSize } from '@/features/settings/use-window-size'
+import { Button } from '@/components/ui/button';
+import { useTexts } from '@/i18n';
+import { SettingsDialog } from '@/features/settings/settings-dialog';
+import { useSettings, useUpdateSettings } from '@/features/settings/settings';
+import { useWindowSize } from '@/features/settings/use-window-size';
 
-import { useCalendarStore } from './calendar-store'
-import { CompactResizeHandle } from './compact-resize-handle'
-import { DayEvents } from './day-events'
-import { MAX_MONTH_KEY, MIN_MONTH_KEY } from './date-utils'
-import type { Density } from './density'
-import { EventDialog } from './event-dialog'
-import { PinLimitError } from './event-storage'
-import { MonthGrid } from './month-grid'
-import { MonthPicker } from './month-picker'
-import type { CalendarEvent, EventFormValues } from './types'
-import { useDataSync } from './use-data-sync'
-import { useRemoveEvent, useSaveEvent, useVisibleEvents } from './use-events'
+import { useCalendarStore } from './calendar-store';
+import { CompactResizeHandle } from './compact-resize-handle';
+import { DayEvents } from './day-events';
+import { addDays, diffDays, MAX_MONTH_KEY, MIN_MONTH_KEY } from './date-utils';
+import type { Density } from './density';
+import { EventDialog } from './event-dialog';
+import { toSeriesEvent } from './event-range';
+import { PinLimitError } from './event-storage';
+import { MonthGrid } from './month-grid';
+import { MonthPicker } from './month-picker';
+import type { CalendarEvent, EventFormValues } from './types';
+import { UpcomingEvents } from './upcoming-events';
+import { useDataSync } from './use-data-sync';
+import { useEventNotifications } from './use-notifications';
+import { useAllEvents, useRemoveEvent, useSaveEvent, useVisibleEvents } from './use-events';
 
 export const CalendarWidget = () => {
-  const { viewMonth, selectedDate, moveMonth, goToMonth, selectDate, goToday } = useCalendarStore()
-  const eventsByDate = useVisibleEvents(viewMonth)
-  const { sizeMode, toggleSizeMode } = useWindowSize()
-  const isCompact = sizeMode === 'compact'
-  const density: Density = isCompact ? 'compact' : 'comfortable'
-  const sizeToggleLabel = isCompact ? '지정한 크기로 보기' : 'Compact 크기로 보기'
-  const settings = useSettings()
-  const { mutate: updateSettings } = useUpdateSettings()
+  const { viewMonth, selectedDate, moveMonth, goToMonth, selectDate, goToday } =
+    useCalendarStore();
+  const eventsByDate = useVisibleEvents(viewMonth);
+  const { sizeMode, toggleSizeMode } = useWindowSize();
+  const isCompact = sizeMode === 'compact';
+  const density: Density = isCompact ? 'compact' : 'comfortable';
+  const settings = useSettings();
+  const texts = useTexts();
+  const sizeToggleLabel = isCompact ? texts.viewCustomSize : texts.viewCompactSize;
+  const { mutate: updateSettings } = useUpdateSettings();
   // 달력 칸 높이는 크기 모드별로 따로 저장한다.
-  const savedCellHeight = isCompact ? settings.monthCellHeightCompact : settings.monthCellHeightComfortable
+  const savedCellHeight = isCompact
+    ? settings.monthCellHeightCompact
+    : settings.monthCellHeightComfortable;
   const commitCellHeight = (height: number) =>
-    updateSettings(isCompact ? { monthCellHeightCompact: height } : { monthCellHeightComfortable: height })
+    updateSettings(
+      isCompact
+        ? { monthCellHeightCompact: height }
+        : { monthCellHeightComfortable: height },
+    );
   const resetCellHeight = () =>
-    updateSettings(isCompact ? { monthCellHeightCompact: null } : { monthCellHeightComfortable: null })
-  const { mutate: saveEvent, isPending: isSaving } = useSaveEvent()
-  const { mutate: removeEvent } = useRemoveEvent()
-  const [isEventDialogOpen, setIsEventDialogOpen] = useState(false)
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
-  const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
+    updateSettings(
+      isCompact
+        ? { monthCellHeightCompact: null }
+        : { monthCellHeightComfortable: null },
+    );
+  const { mutate: saveEvent, isPending: isSaving } = useSaveEvent();
+  const { mutate: removeEvent } = useRemoveEvent();
+  const [isEventDialogOpen, setIsEventDialogOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
+  const [isUpcomingOpen, setIsUpcomingOpen] = useState(false);
+  const { data: allEvents } = useAllEvents();
+  useEventNotifications(allEvents);
 
-  useDataSync()
+  useDataSync();
 
   const openCreate = () => {
-    setEditingEvent(null)
-    setIsEventDialogOpen(true)
-  }
+    setEditingEvent(null);
+    setIsEventDialogOpen(true);
+  };
 
+  // 반복 회차를 눌렀을 때는 시리즈 원본을 수정한다.
   const openEdit = (event: CalendarEvent) => {
-    setEditingEvent(event)
-    setIsEventDialogOpen(true)
-  }
+    setEditingEvent(toSeriesEvent(event));
+    setIsEventDialogOpen(true);
+  };
 
-  const submitEvent = (values: EventFormValues, original: CalendarEvent | null) => {
+  const handleRemove = (event: CalendarEvent) => removeEvent(toSeriesEvent(event));
+
+  /** 끌어다 놓은 날짜만큼 일정을 통째로 옮긴다. 기간·반복 일정은 기간과 시리즈를 유지한다. */
+  const handleMoveEvent = (event: CalendarEvent, targetDate: string) => {
+    const delta = diffDays(event.date, targetDate);
+    if (delta === 0) return;
+    const series = toSeriesEvent(event);
+    const moved: CalendarEvent = {
+      ...series,
+      date: addDays(series.date, delta),
+      ...(series.endDate && { endDate: addDays(series.endDate, delta) }),
+      ...(series.repeat && {
+        repeat: {
+          ...series.repeat,
+          ...(series.repeat.until && { until: addDays(series.repeat.until, delta) }),
+        },
+      }),
+    };
+    saveEvent(
+      { event: moved, previousEvent: series },
+      {
+        onSuccess: () => selectDate(moved.date),
+        onError: (error) => {
+          const notice =
+            error instanceof PinLimitError
+              ? error.message
+              : texts.moveFailedMessage;
+          void message(notice, { title: texts.moveFailedTitle, kind: 'warning' });
+        },
+      },
+    );
+  };
+
+  const submitEvent = (
+    values: EventFormValues,
+    original: CalendarEvent | null,
+  ) => {
     // 종일 일정은 시간 값을 저장하지 않는다.
-    const startTime = values.allDay ? '' : values.startTime
-    const endTime = values.allDay ? '' : values.endTime
+    const startTime = values.allDay ? '' : values.startTime;
+    const endTime = values.allDay ? '' : values.endTime;
+    const repeat =
+      values.repeatFrequency === 'none'
+        ? undefined
+        : {
+            frequency: values.repeatFrequency,
+            ...(values.repeatUntil && { until: values.repeatUntil }),
+          }
     const event: CalendarEvent = {
       id: original?.id ?? crypto.randomUUID(),
       title: values.title.trim(),
       date: values.date,
       // 하루 일정은 종료일을 따로 저장하지 않는다.
       ...(values.endDate > values.date && { endDate: values.endDate }),
+      ...(repeat && { repeat }),
       color: values.color,
       ...(values.pinned && { pinned: true }),
+      ...(values.dday && { dday: true }),
+      ...(values.reminderMinutes >= 0 && { reminderMinutes: values.reminderMinutes }),
       ...(startTime && { startTime }),
       ...(startTime && endTime && { endTime }),
       ...(values.memo.trim() && { memo: values.memo.trim() }),
-    }
+    };
     saveEvent(
       { event, previousEvent: original ?? undefined },
       {
         onSuccess: () => {
-          setIsEventDialogOpen(false)
-          selectDate(event.date)
+          setIsEventDialogOpen(false);
+          selectDate(event.date);
         },
         onError: (error) => {
           // 고정 개수 초과는 입력 창을 유지한 채 사용자에게 이유를 알린다.
           const notice =
-            error instanceof PinLimitError ? error.message : '일정을 저장하지 못했어요. 다시 시도해 주세요.'
-          void message(notice, { title: '저장할 수 없어요', kind: 'warning' })
+            error instanceof PinLimitError
+              ? error.message
+              : texts.saveFailedMessage;
+          void message(notice, { title: texts.saveFailedTitle, kind: 'warning' });
         },
       },
-    )
-  }
+    );
+  };
 
   return (
     <main className="widget-surface relative flex h-full flex-col overflow-hidden rounded-2xl border pt-2 shadow-lg">
-      <header data-tauri-drag-region className="flex items-center justify-between px-3 pt-1 pb-2">
+      <header
+        data-tauri-drag-region
+        className="flex items-center justify-between px-3 pt-1 pb-2"
+      >
         <div data-tauri-drag-region className="flex items-center gap-1">
           <Button
             size="icon"
             variant="ghost"
-            aria-label="이전 달"
+            aria-label={texts.previousMonth}
             disabled={viewMonth <= MIN_MONTH_KEY}
             onClick={() => moveMonth(-1)}
           >
@@ -105,7 +183,7 @@ export const CalendarWidget = () => {
           <Button
             size="icon"
             variant="ghost"
-            aria-label="다음 달"
+            aria-label={texts.nextMonth}
             disabled={viewMonth >= MAX_MONTH_KEY}
             onClick={() => moveMonth(1)}
           >
@@ -114,7 +192,17 @@ export const CalendarWidget = () => {
         </div>
         <div className="flex items-center gap-1">
           <Button size="sm" variant="outline" onClick={goToday}>
-            오늘
+            {texts.today}
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={texts.upcoming}
+            aria-pressed={isUpcomingOpen}
+            title={texts.upcoming}
+            onClick={() => setIsUpcomingOpen((open) => !open)}
+          >
+            <List className="size-4" />
           </Button>
           <Button
             size="icon"
@@ -123,9 +211,18 @@ export const CalendarWidget = () => {
             title={sizeToggleLabel}
             onClick={toggleSizeMode}
           >
-            {isCompact ? <Maximize2 className="size-4" /> : <Minimize2 className="size-4" />}
+            {isCompact ? (
+              <Maximize2 className="size-4" />
+            ) : (
+              <Minimize2 className="size-4" />
+            )}
           </Button>
-          <Button size="icon" variant="ghost" aria-label="설정" onClick={() => setIsSettingsOpen(true)}>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={texts.settings}
+            onClick={() => setIsSettingsOpen(true)}
+          >
             <SettingsIcon className="size-4" />
           </Button>
         </div>
@@ -136,19 +233,32 @@ export const CalendarWidget = () => {
         eventsByDate={eventsByDate}
         onSelect={selectDate}
         onEditEvent={openEdit}
+        onMoveEvent={handleMoveEvent}
         density={density}
         cellHeight={savedCellHeight}
         onCellHeightCommit={commitCellHeight}
         onCellHeightReset={resetCellHeight}
       />
-      <DayEvents
-        dateKey={selectedDate}
-        events={eventsByDate.get(selectedDate) ?? []}
-        onAdd={openCreate}
-        onEdit={openEdit}
-        onRemove={removeEvent}
-        density={density}
-      />
+      {isUpcomingOpen ? (
+        <UpcomingEvents
+          events={allEvents}
+          onBack={() => setIsUpcomingOpen(false)}
+          onSelectDate={(dateKey) => {
+            selectDate(dateKey);
+            setIsUpcomingOpen(false);
+          }}
+          onEdit={openEdit}
+        />
+      ) : (
+        <DayEvents
+          dateKey={selectedDate}
+          events={eventsByDate.get(selectedDate) ?? []}
+          onAdd={openCreate}
+          onEdit={openEdit}
+          onRemove={handleRemove}
+          density={density}
+        />
+      )}
       <EventDialog
         open={isEventDialogOpen}
         onOpenChange={setIsEventDialogOpen}
@@ -160,5 +270,5 @@ export const CalendarWidget = () => {
       <SettingsDialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen} />
       {isCompact && <CompactResizeHandle />}
     </main>
-  )
-}
+  );
+};

@@ -146,6 +146,37 @@ pub fn read_data(
     }
 }
 
+/** 지정한 하위 폴더(예: "events") 안의 JSON 파일 이름 목록을 정렬해서 돌려준다. */
+#[tauri::command]
+pub fn list_data(
+    app: AppHandle,
+    state: State<StorageState>,
+    dir: String,
+) -> Result<Vec<String>, String> {
+    let base = resolve_data_dir(&app, &state)?;
+    let rel = Path::new(&dir);
+    let is_safe = !dir.is_empty()
+        && rel
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)));
+    if !is_safe {
+        return Err(format!("invalid dir: {dir}"));
+    }
+    let target = base.join(rel);
+    let entries = match fs::read_dir(&target) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".json"))
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
 #[tauri::command]
 pub fn write_data(
     app: AppHandle,
@@ -160,6 +191,18 @@ pub fn write_data(
     let temp = target.with_extension("json.tmp");
     fs::write(&temp, contents).map_err(|e| e.to_string())?;
     fs::rename(&temp, &target).map_err(|e| e.to_string())
+}
+
+/** 사용자가 파일 대화상자에서 고른 경로에 문자열을 쓴다(백업 내보내기 전용). */
+#[tauri::command]
+pub fn export_file(path: String, contents: String) -> Result<(), String> {
+    fs::write(&path, contents).map_err(|e| e.to_string())
+}
+
+/** 사용자가 파일 대화상자에서 고른 파일의 문자열을 읽는다(백업 가져오기 전용). */
+#[tauri::command]
+pub fn import_file(path: String) -> Result<String, String> {
+    fs::read_to_string(&path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
