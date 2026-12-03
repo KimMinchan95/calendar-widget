@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 
@@ -19,6 +20,8 @@ interface EventDialogProps {
   event: CalendarEvent | null
   isSaving: boolean
   onSubmit: (values: EventFormValues, event: CalendarEvent | null) => void
+  /** 기존 일정을 삭제할 때(수정 창에서만) */
+  onDelete: (event: CalendarEvent) => void
 }
 
 interface EventFormProps extends Omit<EventDialogProps, 'open' | 'onOpenChange'> {
@@ -95,7 +98,9 @@ const suggestStartTime = (dateKey: string) => {
   return nextHour >= 24 ? '23:00' : `${String(nextHour).padStart(2, '0')}:00`
 }
 
-const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFormProps) => {
+const EventForm = ({ defaultDate, event, isSaving, onSubmit, onDelete, onCancel }: EventFormProps) => {
+  // 삭제는 한 번 누르면 확인 상태로 바뀌고, 한 번 더 눌러야 실제로 지운다.
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
   const {
     register,
     handleSubmit,
@@ -311,6 +316,18 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onCancel }: EventFo
       <Textarea placeholder={texts.notes} aria-label={texts.notes} {...register('memo')} />
       <FieldError message={errors.memo?.message} />
       <div className="flex justify-end gap-2">
+        {event && (
+          <Button
+            variant="destructive"
+            className="mr-auto"
+            onClick={() => {
+              if (isConfirmingDelete) onDelete(event)
+              else setIsConfirmingDelete(true)
+            }}
+          >
+            {isConfirmingDelete ? texts.deleteConfirm : texts.delete}
+          </Button>
+        )}
         <Button variant="ghost" onClick={onCancel}>
           {texts.cancel}
         </Button>

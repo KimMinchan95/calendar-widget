@@ -60,6 +60,8 @@
   "ddayDescription": "Show how many days are left from today",
   "notes": "Notes",
   "cancel": "Cancel",
+  "delete": "Delete",
+  "deleteConfirm": "Delete this event?",
   "save": "Save",
   "add": "Add",
   "upcomingTitle": "Upcoming",

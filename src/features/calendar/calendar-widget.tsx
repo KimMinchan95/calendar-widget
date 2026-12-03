@@ -82,6 +82,12 @@ export const CalendarWidget = () => {
 
   const handleRemove = (event: CalendarEvent) => removeEvent(toSeriesEvent(event));
 
+  /** 수정 창에서 삭제하면 창도 함께 닫는다. */
+  const handleDeleteFromDialog = (event: CalendarEvent) => {
+    handleRemove(event);
+    setIsEventDialogOpen(false);
+  };
+
   /** 끌어다 놓은 날짜만큼 일정을 통째로 옮긴다. 기간·반복 일정은 기간과 시리즈를 유지한다. */
   const handleMoveEvent = (event: CalendarEvent, targetDate: string) => {
     const delta = diffDays(event.date, targetDate);
@@ -266,6 +272,7 @@ export const CalendarWidget = () => {
         event={editingEvent}
         isSaving={isSaving}
         onSubmit={submitEvent}
+        onDelete={handleDeleteFromDialog}
       />
       <SettingsDialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen} />
       {isCompact && <CompactResizeHandle />}

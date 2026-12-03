@@ -60,6 +60,8 @@
   "ddayDescription": "오늘부터 며칠 남았는지 함께 표시해요",
   "notes": "메모",
   "cancel": "취소",
+  "delete": "삭제",
+  "deleteConfirm": "정말 삭제할까요?",
   "save": "저장",
   "add": "추가",
   "upcomingTitle": "다가오는 일정",
