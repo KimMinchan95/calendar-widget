@@ -28,6 +28,8 @@ export const settingsSchema = z.object({
   theme: z.enum(['dark', 'light']).catch('dark'),
   /** 화면 언어 */
   language: z.enum(['ko', 'en']).catch('ko'),
+  /** 글씨 크기. large는 달력과 일정 목록의 글씨를 키운다. */
+  textSize: z.enum(['normal', 'large']).catch('normal'),
   opacity: z.number().min(0.3).max(1).catch(0.92),
   pinned: z.boolean().catch(true),
   /** compact: 기본 크기, custom: 사용자가 지정해 저장해 둔 크기 */

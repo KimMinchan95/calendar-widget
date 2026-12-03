@@ -14,6 +14,7 @@ import type { CalendarEvent } from './types'
 
 interface UpcomingEventsProps {
   events: CalendarEvent[] | undefined
+  largeText: boolean
   onBack: () => void
   onSelectDate: (dateKey: string) => void
   onEdit: (event: CalendarEvent) => void
@@ -27,7 +28,7 @@ const MAX_ITEMS = 100
  * 오늘부터 90일 안에 시작하거나 진행 중인 일정을 날짜순으로 보여주는 목록.
  * 제목·메모로 검색할 수 있고, 반복 일정은 회차별로 펼쳐서 보여준다.
  */
-export const UpcomingEvents = ({ events, onBack, onSelectDate, onEdit }: UpcomingEventsProps) => {
+export const UpcomingEvents = ({ events, largeText, onBack, onSelectDate, onEdit }: UpcomingEventsProps) => {
   const language = useLanguage()
   const texts = useTexts()
   const [query, setQuery] = useState('')
@@ -95,14 +96,14 @@ export const UpcomingEvents = ({ events, onBack, onSelectDate, onEdit }: Upcomin
                 className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-accent active:scale-[0.99]"
               >
                 <span className={cn('size-2 shrink-0 rounded-full', COLOR_DOT_CLASS[event.color])} />
-                <span className="w-24 shrink-0 text-xs text-muted-foreground">
+                <span className={cn('shrink-0 text-muted-foreground', largeText ? 'w-28 text-sm' : 'w-24 text-xs')}>
                   {formatDateLabel(event.date, language)}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-sm">
+                <span className={cn('min-w-0 flex-1 truncate', largeText ? 'text-base' : 'text-sm')}>
                   {event.emoji && <span className="mr-1">{event.emoji}</span>}
                   {event.title}
                 </span>
-                <span className="shrink-0 text-[10px] text-muted-foreground">
+                <span className={cn('shrink-0 text-muted-foreground', largeText ? 'text-xs' : 'text-[10px]')}>
                   {formatEventSchedule(event, language)}
                 </span>
               </button>

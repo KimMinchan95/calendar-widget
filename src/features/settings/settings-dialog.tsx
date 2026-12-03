@@ -139,6 +139,16 @@ const SettingsBody = () => {
           onChange={(theme) => updateSettings({ theme })}
         />
       </Row>
+      <Row label={texts.textSize}>
+        <Segmented
+          options={[
+            ['normal', texts.textSizeNormal],
+            ['large', texts.textSizeLarge],
+          ]}
+          value={settings.textSize}
+          onChange={(textSize) => updateSettings({ textSize })}
+        />
+      </Row>
       <Row label={texts.opacity}>
         <input
           type="range"

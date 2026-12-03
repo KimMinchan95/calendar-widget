@@ -20,6 +20,7 @@ interface DayEventsProps {
   onEdit: (event: CalendarEvent) => void
   onRemove: (event: CalendarEvent) => void
   density: Density
+  largeText: boolean
 }
 
 /** 밀도별 목록 스타일. compact는 한 줄에 제목과 시간을 함께 보여 한 화면에 더 많은 일정을 담는다. */
@@ -37,6 +38,12 @@ const DENSITY_STYLE = {
     title: 'min-w-0 flex-1 truncate text-xs',
     time: 'shrink-0 text-[10px] text-muted-foreground',
   },
+} as const satisfies Record<Density, Record<string, string>>
+
+/** 큰 글씨 모드에서 덮어쓰는 글씨 크기 */
+const LARGE_TEXT_STYLE = {
+  comfortable: { title: 'text-base', time: 'text-sm' },
+  compact: { title: 'text-sm', time: 'text-xs' },
 } as const satisfies Record<Density, Record<string, string>>
 
 /** 오늘 기준 D-day 표기 (예: D-12, D-Day, D+3) */
@@ -96,15 +103,22 @@ const ScheduleLabel = ({ event, className }: { event: CalendarEvent; className?:
   )
 }
 
-export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }: DayEventsProps) => {
+export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density, largeText }: DayEventsProps) => {
   const language = useLanguage()
   const texts = useTexts()
-  const style = DENSITY_STYLE[density]
+  const base = DENSITY_STYLE[density]
+  const style = largeText
+    ? {
+        ...base,
+        title: cn(base.title, LARGE_TEXT_STYLE[density].title),
+        time: cn(base.time, LARGE_TEXT_STYLE[density].time),
+      }
+    : base
 
   return (
     <section className={cn('flex min-h-0 flex-1 flex-col border-t px-3', style.section)}>
       <div className="flex items-center justify-between pb-1">
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+        <h2 className={cn('flex items-center gap-1.5 font-semibold', largeText ? 'text-base' : 'text-sm')}>
           {formatDateLabel(dateKey, language)}
           {getHoliday(dateKey) && (
             <span className="rounded-full bg-red-500/15 px-1.5 py-px text-[10px] font-medium text-red-500">

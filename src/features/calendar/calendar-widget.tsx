@@ -242,12 +242,14 @@ export const CalendarWidget = () => {
         onEditEvent={openEdit}
         onMoveEvent={handleMoveEvent}
         density={density}
+        largeText={settings.textSize === 'large'}
         cellHeight={savedCellHeight}
         onCellHeightCommit={commitCellHeight}
         onCellHeightReset={resetCellHeight}
       />
       {isUpcomingOpen ? (
         <UpcomingEvents
+          largeText={settings.textSize === 'large'}
           events={allEvents}
           onBack={() => setIsUpcomingOpen(false)}
           onSelectDate={(dateKey) => {
@@ -264,6 +266,7 @@ export const CalendarWidget = () => {
           onEdit={openEdit}
           onRemove={handleRemove}
           density={density}
+          largeText={settings.textSize === 'large'}
         />
       )}
       <EventDialog

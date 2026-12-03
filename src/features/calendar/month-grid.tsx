@@ -21,6 +21,8 @@ interface MonthGridProps {
   /** 일정을 끌어 다른 날짜 칸에 놓았을 때 그 날짜로 옮긴다. */
   onMoveEvent: (event: CalendarEvent, targetDate: string) => void
   density: Density
+  /** 큰 글씨 모드 */
+  largeText: boolean
   /** 사용자가 드래그로 정해 저장해 둔 칸 높이(픽셀). null이면 자동 */
   cellHeight: number | null
   onCellHeightCommit: (height: number) => void
@@ -37,7 +39,10 @@ const MAX_VISIBLE_CHIPS = MAX_PINNED_EVENTS_PER_DATE
  * compact는 창 높이가 낮아 칩을 4줄까지 쌓으면 달력이 아래로 넘친다.
  * compact에서는 2줄까지만 보여주고 나머지는 +N으로 접는다(아래 목록에서는 모두 보인다).
  */
-const visibleChipCap = (density: Density) => (density === 'compact' ? 2 : MAX_VISIBLE_CHIPS)
+const visibleChipCap = (density: Density, largeText: boolean) => {
+  if (density === 'compact') return largeText ? 1 : 2
+  return largeText ? 3 : MAX_VISIBLE_CHIPS
+}
 
 /** 칩 줄 수(0~4)에 따라 필요한 최소 칸 높이(픽셀). 이보다 작아지면 칩이 잘리므로 드래그 하한으로 쓴다. */
 const NEEDED_CELL_HEIGHT: Record<Density, readonly number[]> = {
@@ -45,8 +50,16 @@ const NEEDED_CELL_HEIGHT: Record<Density, readonly number[]> = {
   comfortable: [56, 56, 56, 72, 84],
 }
 
-const neededCellHeightFor = (density: Density, chipRows: number) =>
-  NEEDED_CELL_HEIGHT[density][Math.min(chipRows, MAX_VISIBLE_CHIPS)] ?? NEEDED_CELL_HEIGHT[density][0]
+/** 큰 글씨 모드의 최소 칸 높이. 칩은 제목 한 줄(16px)만 쓴다. */
+const NEEDED_LARGE_CELL_HEIGHT: Record<Density, readonly number[]> = {
+  compact: [48, 50, 50, 50, 50],
+  comfortable: [60, 60, 66, 82, 82],
+}
+
+const neededCellHeightFor = (density: Density, chipRows: number, largeText: boolean) => {
+  const heights = (largeText ? NEEDED_LARGE_CELL_HEIGHT : NEEDED_CELL_HEIGHT)[density]
+  return heights[Math.min(chipRows, MAX_VISIBLE_CHIPS)] ?? heights[0]
+}
 
 const weekdayClass = (index: number) =>
   index === 0 ? 'text-red-500' : index === 6 ? 'text-blue-500' : 'text-muted-foreground'
@@ -65,6 +78,7 @@ export const MonthGrid = memo(
     onEditEvent,
     onMoveEvent,
     density,
+    largeText,
     cellHeight,
     onCellHeightCommit,
     onCellHeightReset,
@@ -126,16 +140,17 @@ export const MonthGrid = memo(
           laneOf.set(event.id, assigned)
         })
 
-        const visibleRows = Math.min(lanes.length, visibleChipCap(density))
+        const visibleRows = Math.min(lanes.length, visibleChipCap(density, largeText))
         maxRows = Math.max(maxRows, visibleRows)
         // 시간이 있는 일정은 제목·시간 두 줄로 표시하므로 그 레인은 두 배 높이가 필요하다.
         // 같은 주 안에서는 레인 높이를 맞춰야 여러 날 막대가 끊기지 않는다.
         const laneHeights = Array.from({ length: visibleRows }, (_, laneIndex) =>
-          (lanes[laneIndex] ?? []).some((event) => event.startTime) ? 24 : 12,
+          // 큰 글씨는 칸이 넘치지 않도록 시간 줄 없이 제목 한 줄만 쓴다.
+          largeText ? 16 : (lanes[laneIndex] ?? []).some((event) => event.startTime) ? 24 : 12,
         )
         maxExtraHeight = Math.max(
           maxExtraHeight,
-          laneHeights.reduce((sum, height) => sum + height, 0) - visibleRows * 12,
+          largeText ? 0 : laneHeights.reduce((sum, height) => sum + height, 0) - visibleRows * 12,
         )
         weekDays.forEach((dateKey) => {
           heightsByDate.set(dateKey, laneHeights)
@@ -155,9 +170,9 @@ export const MonthGrid = memo(
         maxChipRows: maxRows,
         extraChipHeight: maxExtraHeight,
       }
-    }, [days, eventsByDate, density])
+    }, [days, eventsByDate, density, largeText])
 
-    const neededCellHeight = neededCellHeightFor(density, maxChipRows) + extraChipHeight
+    const neededCellHeight = neededCellHeightFor(density, maxChipRows, largeText) + extraChipHeight
     // 사용자가 정한 높이가 있어도 칩이 잘리는 높이 밑으로는 내려가지 않는다.
     const effectiveCellHeight = Math.max(neededCellHeight, dragCellHeight ?? cellHeight ?? 0)
 
@@ -201,7 +216,7 @@ export const MonthGrid = memo(
       <div className="px-3">
         <div className="grid grid-cols-7 pb-1">
           {weekdayLabels.map((label, index) => (
-            <div key={label} className={cn('text-center text-xs font-medium', weekdayClass(index))}>
+            <div key={label} className={cn('text-center font-medium', largeText ? 'text-sm' : 'text-xs', weekdayClass(index))}>
               {label}
             </div>
           ))}
@@ -269,7 +284,8 @@ export const MonthGrid = memo(
               >
                 <span
                   className={cn(
-                    'flex size-5 items-center justify-center rounded-full text-xs leading-none',
+                    'flex items-center justify-center rounded-full leading-none',
+                    largeText ? 'size-6 text-base' : 'size-5 text-xs',
                     column === 0 && 'text-red-500',
                     column === 6 && 'text-blue-500',
                     holiday && 'font-medium text-red-500',
@@ -294,7 +310,7 @@ export const MonthGrid = memo(
                   // 제목은 시작 칸과 주가 바뀌는 칸에만 쓰고, 나머지 칸은 막대로만 이어지게 한다.
                   const showsLabel = !isMultiDay || isStart || column === 0
                   // 시간이 있는 일정은 제목을 윗줄에, 시간을 아랫줄에 따로 보여준다.
-                  const chipTimeLine = !laneEvent.startTime
+                  const chipTimeLine = largeText || !laneEvent.startTime
                     ? undefined
                     : !isMultiDay
                       ? laneEvent.endTime
@@ -333,7 +349,8 @@ export const MonthGrid = memo(
                       }}
                       style={{ height: laneHeight }}
                       className={cn(
-                        'block w-full cursor-grab truncate px-0.5 text-left align-top text-[9px] leading-3 active:cursor-grabbing',
+                        'block w-full cursor-grab truncate px-0.5 text-left align-top active:cursor-grabbing',
+                        largeText ? 'text-xs leading-4' : 'text-[9px] leading-3',
                         COLOR_CHIP_CLASS[laneEvent.color],
                         // 기간 일정은 중간 칸의 모서리를 없애 옆 칸과 한 막대로 붙어 보이게 한다.
                         !isMultiDay && 'rounded',
@@ -350,7 +367,7 @@ export const MonthGrid = memo(
                             segmentDayCount > 1 ? { width: `${segmentDayCount * 100}%` } : undefined
                           }
                         >
-                          <span className="block truncate leading-3">
+                          <span className={cn('block truncate', largeText ? 'leading-4' : 'leading-3')}>
                             {laneEvent.emoji && <span className="mr-0.5">{laneEvent.emoji}</span>}
                             {laneEvent.title}
                           </span>
@@ -360,7 +377,7 @@ export const MonthGrid = memo(
                             </span>
                           )}
                         </span>
-                      ) : isEnd && laneEvent.endTime ? (
+                      ) : !largeText && isEnd && laneEvent.endTime ? (
                         <span className="flex flex-col">
                           <span className="block leading-3">&nbsp;</span>
                           <span className="block truncate text-right text-[8px] leading-3 opacity-75">
@@ -376,7 +393,9 @@ export const MonthGrid = memo(
                     <span key={event.id} className={cn('size-1.5 rounded-full', COLOR_DOT_CLASS[event.color])} />
                   ))}
                   {hiddenPinnedCount > 0 && (
-                    <span className="text-[8px] leading-none opacity-70">+{hiddenPinnedCount}</span>
+                    <span className={cn('leading-none opacity-70', largeText ? 'text-[11px]' : 'text-[8px]')}>
+                      +{hiddenPinnedCount}
+                    </span>
                   )}
                 </span>
               </div>
