@@ -30,6 +30,8 @@ export const eventFormSchema = z
     startTime: timeSchema,
     endTime: timeSchema,
     color: z.enum(EVENT_COLORS),
+    // 이모지는 조합 문자(❤️·가족 등) 때문에 코드 유닛이 길어질 수 있어 여유를 둔다.
+    emoji: z.string().max(16),
     memo: z.string().max(1000, '1000자 이내로 입력해주세요'),
     pinned: z.boolean(),
     dday: z.boolean(),
@@ -78,6 +80,8 @@ export type EventFormValues = z.infer<typeof eventFormSchema>
 export interface CalendarEvent {
   id: string
   title: string
+  /** 제목 앞에 붙여 보여줄 이모지(선택). 없으면 표시하지 않는다. */
+  emoji?: string
   /** 시작일(YYYY-MM-DD) */
   date: string
   /** 종료일(YYYY-MM-DD, 이 날까지 포함). 없거나 시작일과 같으면 하루 일정이다. */

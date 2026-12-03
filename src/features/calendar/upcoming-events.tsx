@@ -44,7 +44,8 @@ export const UpcomingEvents = ({ events, onBack, onSelectDate, onEdit }: Upcomin
           eventEndDate(event) >= today &&
           (!keyword ||
             event.title.toLowerCase().includes(keyword) ||
-            (event.memo ?? '').toLowerCase().includes(keyword)),
+            (event.memo ?? '').toLowerCase().includes(keyword) ||
+            (event.emoji ?? '').includes(keyword)),
       )
       .sort(
         (a, b) =>
@@ -97,7 +98,10 @@ export const UpcomingEvents = ({ events, onBack, onSelectDate, onEdit }: Upcomin
                 <span className="w-24 shrink-0 text-xs text-muted-foreground">
                   {formatDateLabel(event.date, language)}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-sm">{event.title}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  {event.emoji && <span className="mr-1">{event.emoji}</span>}
+                  {event.title}
+                </span>
                 <span className="shrink-0 text-[10px] text-muted-foreground">
                   {formatEventSchedule(event, language)}
                 </span>

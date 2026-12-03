@@ -141,6 +141,7 @@ export const CalendarWidget = () => {
       ...(values.endDate > values.date && { endDate: values.endDate }),
       ...(repeat && { repeat }),
       color: values.color,
+      ...(values.emoji && { emoji: values.emoji }),
       ...(values.pinned && { pinned: true }),
       ...(values.dday && { dday: true }),
       ...(values.reminderMinutes >= 0 && { reminderMinutes: values.reminderMinutes }),

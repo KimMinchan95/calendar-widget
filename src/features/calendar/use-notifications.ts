@@ -65,7 +65,9 @@ export const useEventNotifications = (events: CalendarEvent[] | undefined) => {
         void ensurePermission().then((granted) => {
           if (!granted) return
           sendNotification({
-            title: reminder.event.title,
+            title: reminder.event.emoji
+              ? `${reminder.event.emoji} ${reminder.event.title}`
+              : reminder.event.title,
             body: formatEventSchedule(reminder.event),
           })
         })

@@ -33,7 +33,11 @@ export const buildIcs = (events: CalendarEvent[]) => {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Calendar Widget//KO']
   events.forEach((event) => {
     const end = eventEndDate(event)
-    lines.push('BEGIN:VEVENT', `UID:${event.id}@calendar-widget`, `SUMMARY:${icsEscape(event.title)}`)
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${event.id}@calendar-widget`,
+      `SUMMARY:${icsEscape(event.emoji ? `${event.emoji} ${event.title}` : event.title)}`,
+    )
     if (event.startTime) {
       lines.push(`DTSTART:${toIcsDate(event.date)}T${toIcsTime(event.startTime)}`)
       // 종료 시간이 없으면 1시간 일정으로 내보낸다.

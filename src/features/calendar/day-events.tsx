@@ -139,7 +139,10 @@ export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }:
                 <span className={cn('size-2 shrink-0 rounded-full', COLOR_DOT_CLASS[event.color])} />
                 {density === 'compact' ? (
                   <>
-                    <span className={style.title}>{event.title}</span>
+                    <span className={style.title}>
+                      {event.emoji && <span className="mr-1">{event.emoji}</span>}
+                      {event.title}
+                    </span>
                     {/* 삭제 버튼이 나타나는 만큼 시간을 왼쪽으로 밀어 겹치지 않게 한다(제목이 대신 줄어든다). */}
                     <ScheduleLabel
                       event={event}
@@ -151,7 +154,10 @@ export const DayEvents = ({ dateKey, events, onAdd, onEdit, onRemove, density }:
                   </>
                 ) : (
                   <span className="min-w-0 flex-1">
-                    <span className={style.title}>{event.title}</span>
+                    <span className={style.title}>
+                      {event.emoji && <span className="mr-1">{event.emoji}</span>}
+                      {event.title}
+                    </span>
                     <ScheduleLabel event={event} className={style.time} />
                   </span>
                 )}

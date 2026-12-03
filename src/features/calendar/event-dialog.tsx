@@ -10,6 +10,8 @@ import { useTexts } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 import { addMinutesToDateTime, durationMinutesBetween, toDateKey } from './date-utils'
+import { DateRangeFields } from './date-range-picker'
+import { EmojiPicker } from './emoji-picker'
 import { COLOR_DOT_CLASS } from './event-colors'
 import { EVENT_COLORS, eventFormSchema, type CalendarEvent, type EventFormValues } from './types'
 
@@ -117,8 +119,9 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onDelete, onCancel 
       startTime: event?.startTime ?? '',
       endTime: event?.endTime ?? '',
       color: event?.color ?? 'blue',
+      emoji: event?.emoji ?? '',
       memo: event?.memo ?? '',
-      pinned: event?.pinned ?? false,
+      pinned: event?.pinned ?? true,
       dday: event?.dday ?? false,
       reminderMinutes: event?.reminderMinutes ?? -1,
       // 새 일정은 기본이 종일이고, 기존 일정은 시작 시간이 없을 때만 종일이다.
@@ -129,8 +132,8 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onDelete, onCancel 
   })
   const texts = useTexts()
   const color = watch('color')
+  const emoji = watch('emoji')
   const allDay = watch('allDay')
-  const startDateField = register('date')
   const watchedDate = watch('date')
   const watchedEndDate = watch('endDate')
   const watchedStartTime = watch('startTime')
@@ -181,6 +184,19 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onDelete, onCancel 
     setValue('endTime', end.time)
   }
 
+  /**
+   * 달력에서 기간을 고른 결과를 폼에 반영한다.
+   * 시작일이 바뀐 단계에서는 기존 간격을 유지하며 종료를 옮기고, 종료일만 바뀐 단계에서는 그대로 넣는다.
+   */
+  const handleRangeChange = (nextStart: string, nextEnd: string) => {
+    if (nextStart !== getValues('date')) {
+      handleStartDateChange(nextStart)
+      setValue('date', nextStart)
+      return
+    }
+    setValue('endDate', nextEnd)
+  }
+
   /** 시작 시간을 바꾸면 기존 간격을 유지한 채 종료가 따라 옮겨간다. */
   const handleStartTimeChange = (nextTime: string) => {
     const duration = currentDurationMinutes()
@@ -194,42 +210,43 @@ const EventForm = ({ defaultDate, event, isSaving, onSubmit, onDelete, onCancel 
   return (
     <form onSubmit={handleSubmit((values) => onSubmit(values, event))} className="flex flex-col gap-3">
       <div>
-        <Input placeholder={texts.titlePlaceholder} autoFocus aria-label={texts.titlePlaceholder} {...register('title')} />
-        <FieldError message={errors.title?.message} />
+        <div className="flex items-center gap-2">
+          <EmojiPicker value={emoji} onChange={(value) => setValue('emoji', value)} />
+          <Input
+            placeholder={texts.titlePlaceholder}
+            autoFocus
+            aria-label={texts.titlePlaceholder}
+            className="min-w-0 flex-1"
+            {...register('title')}
+          />
+        </div>
+        <FieldError message={errors.title?.message ?? errors.emoji?.message} />
       </div>
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm">{texts.allDay}</span>
         <Switch checked={allDay} onChange={changeAllDay} label={texts.allDay} />
       </div>
       <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <span className="w-8 shrink-0 text-sm">{texts.start}</span>
-          <Input
-            type="date"
-            aria-label={texts.startDate}
-            className="min-w-0 flex-1"
-            {...startDateField}
-            onChange={(event) => {
-              handleStartDateChange(event.target.value)
-              void startDateField.onChange(event)
-            }}
-          />
-          {!allDay && (
-            <TimeSelect label={texts.startTime} value={watchedStartTime} onChange={handleStartTimeChange} />
-          )}
-        </div>
+        <DateRangeFields
+          startDate={watchedDate}
+          endDate={watchedEndDate}
+          onChange={handleRangeChange}
+          startSlot={
+            !allDay ? (
+              <TimeSelect label={texts.startTime} value={watchedStartTime} onChange={handleStartTimeChange} />
+            ) : undefined
+          }
+          endSlot={
+            !allDay ? (
+              <TimeSelect
+                label={texts.endTime}
+                value={watchedEndTime}
+                onChange={(value) => setValue('endTime', value)}
+              />
+            ) : undefined
+          }
+        />
         <FieldError message={errors.date?.message ?? errors.startTime?.message} />
-        <div className="flex items-center gap-2">
-          <span className="w-8 shrink-0 text-sm">{texts.end}</span>
-          <Input type="date" aria-label={texts.endDate} className="min-w-0 flex-1" {...register('endDate')} />
-          {!allDay && (
-            <TimeSelect
-              label={texts.endTime}
-              value={watchedEndTime}
-              onChange={(value) => setValue('endTime', value)}
-            />
-          )}
-        </div>
         <FieldError message={errors.endDate?.message ?? errors.endTime?.message} />
         {isMultiDay && (
           <p className="text-xs text-muted-foreground">

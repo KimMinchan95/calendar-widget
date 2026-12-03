@@ -4,7 +4,7 @@ import { fill, useTexts } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 import { COLOR_CHIP_CLASS, COLOR_DOT_CLASS } from './event-colors'
-import { getMonthGrid, monthKeyOf, toDateKey } from './date-utils'
+import { addDays, diffDays, getMonthGrid, monthKeyOf, toDateKey } from './date-utils'
 import { getEventDragPayload, setEventDragData } from './event-drag'
 import { eventEndDate, isMultiDayEvent } from './event-range'
 import { getHoliday } from './holidays'
@@ -82,9 +82,11 @@ export const MonthGrid = memo(
      * 주(행)별로 고정 일정을 레인(lane)에 배치한다.
      * 같은 일정은 주 안의 모든 날짜에서 같은 레인에 있어야 여러 날 일정이 한 줄 막대로 이어진다.
      */
-    const { lanesByDate, maxChipRows } = useMemo(() => {
+    const { lanesByDate, laneHeightsByDate, maxChipRows, extraChipHeight } = useMemo(() => {
       const byDate = new Map<string, (CalendarEvent | null)[]>()
+      const heightsByDate = new Map<string, number[]>()
       let maxRows = 0
+      let maxExtraHeight = 0
 
       for (let week = 0; week < GRID_ROWS; week += 1) {
         const weekDays = days.slice(week * 7, week * 7 + 7)
@@ -126,7 +128,17 @@ export const MonthGrid = memo(
 
         const visibleRows = Math.min(lanes.length, visibleChipCap(density))
         maxRows = Math.max(maxRows, visibleRows)
+        // 시간이 있는 일정은 제목·시간 두 줄로 표시하므로 그 레인은 두 배 높이가 필요하다.
+        // 같은 주 안에서는 레인 높이를 맞춰야 여러 날 막대가 끊기지 않는다.
+        const laneHeights = Array.from({ length: visibleRows }, (_, laneIndex) =>
+          (lanes[laneIndex] ?? []).some((event) => event.startTime) ? 24 : 12,
+        )
+        maxExtraHeight = Math.max(
+          maxExtraHeight,
+          laneHeights.reduce((sum, height) => sum + height, 0) - visibleRows * 12,
+        )
         weekDays.forEach((dateKey) => {
+          heightsByDate.set(dateKey, laneHeights)
           const row: (CalendarEvent | null)[] = Array.from({ length: visibleRows }, () => null)
           ;(eventsByDate.get(dateKey) ?? [])
             .filter((event) => event.pinned)
@@ -137,10 +149,15 @@ export const MonthGrid = memo(
           byDate.set(dateKey, row)
         })
       }
-      return { lanesByDate: byDate, maxChipRows: maxRows }
+      return {
+        lanesByDate: byDate,
+        laneHeightsByDate: heightsByDate,
+        maxChipRows: maxRows,
+        extraChipHeight: maxExtraHeight,
+      }
     }, [days, eventsByDate, density])
 
-    const neededCellHeight = neededCellHeightFor(density, maxChipRows)
+    const neededCellHeight = neededCellHeightFor(density, maxChipRows) + extraChipHeight
     // 사용자가 정한 높이가 있어도 칩이 잘리는 높이 밑으로는 내려가지 않는다.
     const effectiveCellHeight = Math.max(neededCellHeight, dragCellHeight ?? cellHeight ?? 0)
 
@@ -201,6 +218,13 @@ export const MonthGrid = memo(
             const isToday = dateKey === todayKey
             const holiday = getHoliday(dateKey)
             const column = index % 7
+            // 여러 날 막대의 제목이 이 칸에서 시작하면, 제목이 옆 칸 위로 흘러 막대 전체를 쓸 수 있게 한다.
+            const hasWideLabel = laneRow.some(
+              (laneEvent) =>
+                laneEvent !== null &&
+                isMultiDayEvent(laneEvent) &&
+                (dateKey === laneEvent.date || column === 0),
+            )
 
             return (
               // 칸 안에 클릭 가능한 일정 칩(버튼)이 들어가므로 칸 자체는 button으로 두지 않는다.
@@ -239,6 +263,7 @@ export const MonthGrid = memo(
                   // ring-inset: 테두리를 칸 안쪽에 그려서 옆 칸의 hover 배경에 가려지지 않게 한다.
                   isSelected && 'bg-accent ring-1 ring-inset ring-primary/60',
                   dropTargetDate === dateKey && 'bg-primary/15 ring-1 ring-inset ring-primary/70',
+                  hasWideLabel && 'relative z-10 overflow-visible',
                   !isCurrentMonth && 'opacity-35',
                 )}
               >
@@ -254,17 +279,39 @@ export const MonthGrid = memo(
                   {Number(dateKey.slice(8))}
                 </span>
                 {laneRow.map((laneEvent, laneIndex) => {
-                  if (!laneEvent) return <span key={`empty-${laneIndex}`} className="h-3 w-full" />
+                  const laneHeight = (laneHeightsByDate.get(dateKey) ?? [])[laneIndex] ?? 12
+                  if (!laneEvent)
+                    return (
+                      <span
+                        key={`empty-${laneIndex}`}
+                        className="w-full"
+                        style={{ height: laneHeight }}
+                      />
+                    )
                   const isMultiDay = isMultiDayEvent(laneEvent)
                   const isStart = dateKey === laneEvent.date
                   const isEnd = dateKey === eventEndDate(laneEvent)
                   // 제목은 시작 칸과 주가 바뀌는 칸에만 쓰고, 나머지 칸은 막대로만 이어지게 한다.
                   const showsLabel = !isMultiDay || isStart || column === 0
-                  const chipTime = !isMultiDay
-                    ? laneEvent.startTime
-                    : isStart
-                      ? laneEvent.startTime
-                      : undefined
+                  // 시간이 있는 일정은 제목을 윗줄에, 시간을 아랫줄에 따로 보여준다.
+                  const chipTimeLine = !laneEvent.startTime
+                    ? undefined
+                    : !isMultiDay
+                      ? laneEvent.endTime
+                        ? `${laneEvent.startTime}~${laneEvent.endTime}`
+                        : laneEvent.startTime
+                      : isStart
+                        ? laneEvent.startTime
+                        : undefined
+                  // 이 칸부터 이번 주 막대 끝(또는 일정 종료일)까지 몇 칸을 차지하는지
+                  const segmentEnd = isMultiDay
+                    ? (() => {
+                        const weekEndDate = addDays(dateKey, 6 - column)
+                        const endDate = eventEndDate(laneEvent)
+                        return endDate < weekEndDate ? endDate : weekEndDate
+                      })()
+                    : dateKey
+                  const segmentDayCount = isMultiDay ? diffDays(dateKey, segmentEnd) + 1 : 1
                   return (
                     <button
                       key={laneEvent.id}
@@ -284,22 +331,42 @@ export const MonthGrid = memo(
                         clickEvent.stopPropagation()
                         onEditEvent(laneEvent)
                       }}
+                      style={{ height: laneHeight }}
                       className={cn(
-                        'block h-3 w-full cursor-grab truncate px-0.5 text-left text-[9px] leading-3 active:cursor-grabbing',
+                        'block w-full cursor-grab truncate px-0.5 text-left align-top text-[9px] leading-3 active:cursor-grabbing',
                         COLOR_CHIP_CLASS[laneEvent.color],
                         // 기간 일정은 중간 칸의 모서리를 없애 옆 칸과 한 막대로 붙어 보이게 한다.
                         !isMultiDay && 'rounded',
                         isMultiDay && (isStart || column === 0) && 'rounded-l',
                         isMultiDay && (isEnd || column === 6) && 'rounded-r',
+                        // 제목이 막대 전체를 쓰도록 이 칸에서는 잘라내지 않는다(막대 길이 안에서만 줄임).
+                        showsLabel && segmentDayCount > 1 && 'overflow-visible',
                       )}
                     >
                       {showsLabel ? (
-                        <>
-                          {chipTime && <span className="mr-0.5 opacity-70">{chipTime}</span>}
-                          {laneEvent.title}
-                        </>
+                        <span
+                          className="flex flex-col"
+                          style={
+                            segmentDayCount > 1 ? { width: `${segmentDayCount * 100}%` } : undefined
+                          }
+                        >
+                          <span className="block truncate leading-3">
+                            {laneEvent.emoji && <span className="mr-0.5">{laneEvent.emoji}</span>}
+                            {laneEvent.title}
+                          </span>
+                          {chipTimeLine && (
+                            <span className="block truncate text-[8px] leading-3 opacity-75">
+                              {chipTimeLine}
+                            </span>
+                          )}
+                        </span>
                       ) : isEnd && laneEvent.endTime ? (
-                        <span className="block text-right opacity-70">{laneEvent.endTime}</span>
+                        <span className="flex flex-col">
+                          <span className="block leading-3">&nbsp;</span>
+                          <span className="block truncate text-right text-[8px] leading-3 opacity-75">
+                            {laneEvent.endTime}
+                          </span>
+                        </span>
                       ) : null}
                     </button>
                   )
